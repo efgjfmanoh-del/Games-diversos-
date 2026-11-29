@@ -1,0 +1,1 @@
+const fs=require('node:fs');const path=require('node:path');const base=path.join(__dirname,'..'),dist=path.join(base,'dist');fs.mkdirSync(dist,{recursive:true});for(const f of ['index.html','game.js'])fs.copyFileSync(path.join(base,f),path.join(dist,f));fs.copyFileSync(require.resolve('babylonjs/babylon.js'),path.join(dist,'babylon.js'));console.log('Offline assets built');
