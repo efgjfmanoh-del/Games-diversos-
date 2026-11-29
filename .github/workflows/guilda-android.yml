@@ -43,6 +43,7 @@ jobs:
       - run: node guilda-dos-herois/tests/auto.cjs
       - run: node guilda-dos-herois/tests/ranged.cjs
       - run: node guilda-dos-herois/tests/prestige.cjs
+      - run: node guilda-dos-herois/tests/inventory.cjs
       - name: Verify automatic battle screenshot
         run: test -s guilda-auto.png
       - name: Checkpoint validated assets
@@ -64,6 +65,7 @@ jobs:
             guilda-arrow.png
             guilda-magic.png
             guilda-prestige.png
+            guilda-inventory.png
           if-no-files-found: error
   apk:
     needs: [signing-preflight, regression]
@@ -101,10 +103,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.9.0.apk
-          APK=output/Guilda-dos-Herois-0.9.0.apk
+          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.10.0.apk
+          APK=output/Guilda-dos-Herois-0.10.0.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
-          grep -F "package: name='br.com.efg.guildadosherois' versionCode='9' versionName='0.9.0'" output/badging.txt
+          grep -F "package: name='br.com.efg.guildadosherois' versionCode='10' versionName='0.10.0'" output/badging.txt
           for name in index.html game.js babylon.js; do unzip -p "$APK" "assets/$name" | cmp - "guilda-dos-herois/dist/$name"; done
           cp "$APK" output/guilda.apk
           python3 guilda-dos-herois/scripts/update-manifest.py output/guilda.apk output/update.json
@@ -112,7 +114,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Guilda-dos-Herois-0.9.0-signed
+          name: Guilda-dos-Herois-0.10.0-signed
           path: output/
           if-no-files-found: error
           retention-days: 14
@@ -130,7 +132,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Guilda-dos-Herois-0.9.0-signed
+          name: Guilda-dos-Herois-0.10.0-signed
           path: output
       - name: Publish signed test candidate only
         env:
@@ -145,7 +147,7 @@ jobs:
           import json, hashlib, pathlib
           m=json.loads(pathlib.Path('output/update.json').read_text())
           a=pathlib.Path('output/guilda.apk').read_bytes()
-          assert m['package']=='br.com.efg.guildadosherois' and m['versionCode']==9
+          assert m['package']=='br.com.efg.guildadosherois' and m['versionCode']==10
           assert m['size']==len(a) and m['sha256']==hashlib.sha256(a).hexdigest()
           assert m['certificateSha256']=='306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
           PY
