@@ -10,3 +10,9 @@ Repositório compartilhado Games-diversos-, pacote exclusivo br.com.efg.guildado
 
 ## Recuperação 0.2.0
 Run 46264906252: assinatura aprovada, build JS e navegador preparados; regressão falhou no timeout de observação da magia. Conjuração agora enfileirada, impacto contabilizado quando o dano é aplicado (inclusive golpe final), projétil 3D visível durante o voo. Teste verifica evento de dano em vez de mensagem transitória. Novo SHA exige regressão completa. Build 0.1.0 anterior: run 46263650283 aprovado e artefato assinado 15311720346; não confundir com 0.2.0. Dev Center possui descoberta de repositórios da instalação; acesso ao Games-diversos- precisa estar concedido no app GitHub do Dev Center para aparecer.
+
+## 0.3.0 RC — lote de acabamento
+- Base 0.2.0 aa85fa4: assinatura e regressão integradas aprovadas no run 46265049838 antes deste lote; APK ainda em montagem no momento da consulta.
+- Inventário individual por slot com níveis previamente forjados, equipar peças antigas, progressão da forja pelo maior nível adquirido, migração schema 3 sem alterar origem de save. Recrutamento e skills mantidos.
+- Aproximação melee, recoil, queda, dano flutuante, atraso de transição para vitória/derrota, trilha procedural original não repetitiva (variação harmônica estocástica), ambiência e SFX WebAudio com volume independente, suspensão em background. UI temática e acessível. Sem alegação de colisão física de corpos: contato coreografado por distância e tempo de ataque.
+- Regressão estendida: equipar/desquipar, impactos, volume salvo, áudio inicializado, FPS/meshes amostrados em Chromium software. Android físico (Poco X7 Pro), qualidade visual e auditiva, memória e update ponta a ponta ainda exigem evidências. Não publicar canal estável sem gates.
