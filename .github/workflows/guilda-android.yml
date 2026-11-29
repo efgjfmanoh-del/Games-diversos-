@@ -41,6 +41,7 @@ jobs:
         working-directory: guilda-dos-herois
       - run: npm test --prefix guilda-dos-herois
       - run: node guilda-dos-herois/tests/auto.cjs
+      - run: node guilda-dos-herois/tests/ranged.cjs
       - name: Verify automatic battle screenshot
         run: test -s guilda-auto.png
       - name: Checkpoint validated assets
@@ -59,6 +60,8 @@ jobs:
             guilda-dos-herois/guilda-smoke.png
             guilda-dos-herois/guilda-missions.png
             guilda-auto.png
+            guilda-arrow.png
+            guilda-magic.png
           if-no-files-found: error
   apk:
     needs: [signing-preflight, regression]
@@ -96,10 +99,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.7.0.apk
-          APK=output/Guilda-dos-Herois-0.7.0.apk
+          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.8.0.apk
+          APK=output/Guilda-dos-Herois-0.8.0.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
-          grep -F "package: name='br.com.efg.guildadosherois' versionCode='7' versionName='0.7.0'" output/badging.txt
+          grep -F "package: name='br.com.efg.guildadosherois' versionCode='8' versionName='0.8.0'" output/badging.txt
           for name in index.html game.js babylon.js; do unzip -p "$APK" "assets/$name" | cmp - "guilda-dos-herois/dist/$name"; done
           cp "$APK" output/guilda.apk
           python3 guilda-dos-herois/scripts/update-manifest.py output/guilda.apk output/update.json
@@ -107,7 +110,48 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Guilda-dos-Herois-0.7.0-signed
+          name: Guilda-dos-Herois-0.8.0-signed
           path: output/
           if-no-files-found: error
           retention-days: 14
+
+  rc-channel:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: guilda-rc-channel
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Guilda-dos-Herois-0.8.0-signed
+          path: output
+      - name: Publish signed test candidate only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat output/commit.txt)" = "$GITHUB_SHA"
+          (cd output && sha256sum -c SHA256SUMS)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import json, hashlib, pathlib
+          m=json.loads(pathlib.Path('output/update.json').read_text())
+          a=pathlib.Path('output/guilda.apk').read_bytes()
+          assert m['package']=='br.com.efg.guildadosherois' and m['versionCode']==8
+          assert m['size']==len(a) and m['sha256']==hashlib.sha256(a).hexdigest()
+          assert m['certificateSha256']=='306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
+          PY
+          if gh release view guilda-rc --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh release view guilda-rc --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true
+          else
+            gh release create guilda-rc --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Guilda dos Heróis — Canal RC' --notes 'Candidatos assinados para teste. Não é produção.'
+          fi
+          gh release upload guilda-rc output/guilda.apk --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload guilda-rc output/update.json --repo "$GITHUB_REPOSITORY" --clobber
+          gh release view guilda-rc --repo "$GITHUB_REPOSITORY" --json isPrerelease,assets,url
