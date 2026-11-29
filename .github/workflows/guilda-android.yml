@@ -52,7 +52,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: guilda-regression-${{ github.sha }}
-          path: guilda-dos-herois/guilda-smoke.png
+          path: |
+            guilda-dos-herois/guilda-smoke.png
+            guilda-dos-herois/guilda-missions.png
           if-no-files-found: error
   apk:
     needs: [signing-preflight, regression]
@@ -90,10 +92,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.4.0.apk
-          APK=output/Guilda-dos-Herois-0.4.0.apk
+          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.5.0.apk
+          APK=output/Guilda-dos-Herois-0.5.0.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
-          grep -F "package: name='br.com.efg.guildadosherois' versionCode='4' versionName='0.4.0'" output/badging.txt
+          grep -F "package: name='br.com.efg.guildadosherois' versionCode='5' versionName='0.5.0'" output/badging.txt
           for name in index.html game.js babylon.js; do unzip -p "$APK" "assets/$name" | cmp - "guilda-dos-herois/dist/$name"; done
           cp "$APK" output/guilda.apk
           python3 guilda-dos-herois/scripts/update-manifest.py output/guilda.apk output/update.json
@@ -101,7 +103,7 @@ jobs:
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Guilda-dos-Herois-0.4.0-signed
+          name: Guilda-dos-Herois-0.5.0-signed
           path: output/
           if-no-files-found: error
           retention-days: 14

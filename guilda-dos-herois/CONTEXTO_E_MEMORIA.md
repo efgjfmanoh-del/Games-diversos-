@@ -24,3 +24,8 @@ Run 46264906252: assinatura aprovada, build JS e navegador preparados; regressã
 
 ## Recuperação 0.4.0
 Run 46265757982: assinatura e teste puro dos 3100 encontros aprovados; regressão falhou no timeout de magia após recrutar mago e equipar arma forte. A causa provável é golpe automático letal antes da conjuração na fila, favorecido pela HP inicial menor na campanha. Corrigido: preparação inicial de 0,55s; conjuração substitui ataque próprio ainda sem impacto; teste usa interação direta sem espera redundante. Novo SHA requer regressão integral. Não liberar APK 0.4.0 antes de aprovação.
+
+## 0.5.0 RC — nitidez, organização e missões
+- Base 61f3368: run 46266101974 aprovado, APK assinado e amostra software 19 FPS/87 meshes. Vídeo físico de 13,6 s mostra arena pouco nítida, HUD com barras pouco visíveis, ícones pequenos e menus longos. Causa de código: escala de hardware DPR/1,5 aplicada no sentido inverso, reduzindo resolução interna; seletor .hud div inclui barras. Corrigidos com escala 1/DPR (cap 3,5), perfis equilibrado/economia, HUD seletor específico, câmera mais próxima, orientação visual coerente, detalhes de roupas e vegetação.
+- SVG locais, cinco abas recolhíveis, campanha recolhível, painel de gráficos e diário de missões. 107 objetivos permanentes (6 introdutórios, 100 de fase, 1 de campanha), resgate manual uma vez, ouro e XP, dados persistidos no mesmo save schema 5. Não conceder em caso de falha de persistência. Regresso inclui DPR 2, perfis, recolhimento, resgate único e reload. Sem publicação automática.
+- Pendências: aprovação de captura real, nitidez e FPS físicos, qualidade artística e atualização ponta a ponta. Não confundir alteração de resolução com melhoria comprovada de FPS.
