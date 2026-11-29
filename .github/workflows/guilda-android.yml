@@ -1,0 +1,60 @@
+name: Guilda dos Herois Android
+on:
+  push:
+    branches: [main]
+    paths: ['guilda-dos-herois/**', '.github/workflows/guilda-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: node guilda-dos-herois/tests/smoke.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guilda-regression-${{ github.sha }}
+          path: guilda-smoke.png
+          if-no-files-found: error
+  apk:
+    needs: regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - run: gradle --no-daemon :app:assembleDebug
+        working-directory: guilda-dos-herois/android
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cp guilda-dos-herois/android/app/build/outputs/apk/debug/app-debug.apk output/Guilda-dos-Herois-0.1.0-debug.apk
+          APK=output/Guilda-dos-Herois-0.1.0-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
+          grep -F "package: name='br.com.efg.guildadosherois' versionCode='1' versionName='0.1.0'" output/badging.txt
+          unzip -p "$APK" assets/index.html | cmp - guilda-dos-herois/index.html
+          (cd output && sha256sum *.apk > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > output/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Guilda-dos-Herois-0.1.0-debug
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
