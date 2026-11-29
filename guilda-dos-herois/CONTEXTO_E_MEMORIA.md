@@ -6,3 +6,6 @@ Base: protótipo HTML f2e215923fe1768affb07ffc1ff0a5c6f12c0088.
 - CI: regressão Chromium antes da montagem Android; verificação de pacote, versão e assinatura debug.
 - APK debug para teste inicial, chave gerada pelo runner e não persistente: não é distribuição oficial; assinatura de atualização futura ainda precisa ser definida.
 - Pendências: teste físico, qualidade artística, assinatura persistente, atualização interna e sincronização Dev Center. Não declarar produção.
+
+## Recuperação CI
+Run 46262318287: instalação do Chromium falhou antes dos testes, Playwright 1.51.1 incompatível com ubuntu-latest (26.04). Fixado runner ubuntu-24.04 nos dois jobs; regressão integral obrigatória no novo SHA. Removido bloqueio de carregamento do WebView que poderia impedir interceptação local; sem permissão INTERNET e todas as rotas interceptadas.
