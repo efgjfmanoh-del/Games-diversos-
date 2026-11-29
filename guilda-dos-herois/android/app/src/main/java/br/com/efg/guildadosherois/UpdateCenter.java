@@ -18,7 +18,7 @@ public final class UpdateCenter {
     private static final String ROOT="https://github.com/efgjfmanoh-del/Games-diversos-/releases/download/guilda-stable/";
     private static final String PACKAGE="br.com.efg.guildadosherois";
     private static final String CERT="306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10";
-    private static final int INSTALLED=5;
+    private static final int INSTALLED=6;
     private final Activity activity;
     private final DownloadManager dm;
     private final SharedPreferences prefs;
