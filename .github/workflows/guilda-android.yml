@@ -25,7 +25,6 @@ jobs:
           EXPECTED_CERT: '306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
         run: bash shared/android/validate-signing.sh
   regression:
-    needs: signing-preflight
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -33,16 +32,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-save --package-lock=false playwright@1.51.1
+      - run: npm install --no-audit --no-fund --package-lock=false
+        working-directory: guilda-dos-herois
+      - run: node --check guilda-dos-herois/game.js
+      - run: npm run build --prefix guilda-dos-herois
       - run: npx playwright install --with-deps chromium
-      - run: node guilda-dos-herois/tests/smoke.cjs
+        working-directory: guilda-dos-herois
+      - run: npm test --prefix guilda-dos-herois
+      - name: Checkpoint validated assets
+        run: |
+          (cd guilda-dos-herois/dist && sha256sum index.html game.js babylon.js > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > guilda-dos-herois/dist/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guilda-assets-${{ github.sha }}
+          path: guilda-dos-herois/dist/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: guilda-regression-${{ github.sha }}
-          path: guilda-smoke.png
+          path: guilda-dos-herois/guilda-smoke.png
           if-no-files-found: error
   apk:
-    needs: regression
+    needs: [signing-preflight, regression]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -54,6 +66,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+      - uses: actions/download-artifact@v4
+        with:
+          name: guilda-assets-${{ github.sha }}
+          path: guilda-dos-herois/dist/
+      - run: |
+          cd guilda-dos-herois/dist
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+          rm SHA256SUMS commit.txt
       - run: bash shared/android/prepare-sdk.sh
       - run: gradle --no-daemon :app:assembleRelease
         working-directory: guilda-dos-herois/android
@@ -68,16 +89,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.1.0.apk
-          APK=output/Guilda-dos-Herois-0.1.0.apk
+          bash shared/android/sign-apk.sh guilda-dos-herois/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Guilda-dos-Herois-0.2.0.apk
+          APK=output/Guilda-dos-Herois-0.2.0.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
-          grep -F "package: name='br.com.efg.guildadosherois' versionCode='1' versionName='0.1.0'" output/badging.txt
-          unzip -p "$APK" assets/index.html | cmp - guilda-dos-herois/index.html
+          grep -F "package: name='br.com.efg.guildadosherois' versionCode='2' versionName='0.2.0'" output/badging.txt
+          for name in index.html game.js babylon.js; do unzip -p "$APK" "assets/$name" | cmp - "guilda-dos-herois/dist/$name"; done
+          cp "$APK" output/guilda.apk
+          python3 guilda-dos-herois/scripts/update-manifest.py output/guilda.apk output/update.json
           (cd output && sha256sum *.apk > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Guilda-dos-Herois-0.1.0-signed
+          name: Guilda-dos-Herois-0.2.0-signed
           path: output/
           if-no-files-found: error
           retention-days: 14
