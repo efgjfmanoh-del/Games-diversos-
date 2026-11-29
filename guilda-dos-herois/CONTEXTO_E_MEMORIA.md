@@ -7,3 +7,6 @@ Repositório compartilhado Games-diversos-, pacote exclusivo br.com.efg.guildado
 - Certificado permanente validado no run 46263650283 tentativa 3; build 0.1.0 ainda em execução quando este lote foi preparado. Não declarar o APK 0.2.0 aprovado até regressão e build do SHA.
 - CI Recovery: Ubuntu 24.04 corrige incompatibilidade Playwright; preparação SDK compartilhada corrige sdkmanager ausente; assinatura prévia e regressão independentes, checkpoint de assets por SHA e hash; APK só após os dois. Sem segredos em cache/artefatos.
 - Pendências: teste nativo em dispositivo, atualização ponta a ponta com duas versões assinadas, verificação visual, FPS/RAM, integração Dev Center, autorização e publicação estável.
+
+## Recuperação 0.2.0
+Run 46264906252: assinatura aprovada, build JS e navegador preparados; regressão falhou no timeout de observação da magia. Conjuração agora enfileirada, impacto contabilizado quando o dano é aplicado (inclusive golpe final), projétil 3D visível durante o voo. Teste verifica evento de dano em vez de mensagem transitória. Novo SHA exige regressão completa. Build 0.1.0 anterior: run 46263650283 aprovado e artefato assinado 15311720346; não confundir com 0.2.0. Dev Center possui descoberta de repositórios da instalação; acesso ao Games-diversos- precisa estar concedido no app GitHub do Dev Center para aparecer.
