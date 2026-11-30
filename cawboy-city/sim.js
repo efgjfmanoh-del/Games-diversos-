@@ -4,6 +4,10 @@ globalThis.City = (function simulation(){
  const newCity=(name="Nova Fronteira")=>({schema:1,name,cash:3500,wood:0,tiles:{},step:0,ticks:0,queue:[]});
  const at=(s,x,z)=>s.tiles[key(x,z)], adjacentRoad=(s,x,z)=>neighbors(x,z).some(([a,b])=>at(s,a,b)?.type==="road");
  const build=(s,type,x,z)=>{if(!Object.hasOwn(catalog,type)||!valid(x,z)||at(s,x,z)||s.cash<catalog[type].cost)return false;if(type!=="road"&&!adjacentRoad(s,x,z))return false; s.tiles[key(x,z)]={type,x,z,level:1};s.cash-=catalog[type].cost;if(s.step===0&&type==="road")s.step=1;if(s.step===1&&type==="house")s.step=2;if(s.step===2&&type==="tower")s.step=3;if(s.step===3&&type==="mill")s.step=4;return true;};
+ // Manhattan route; existing road cells may be reused. Validate entire transaction before spending.
+ const roadPath=(a,b)=>{const cells=[];if(!valid(a.x,a.z)||!valid(b.x,b.z))return cells;let x=a.x,z=a.z;cells.push({x,z});while(x!==b.x){x+=Math.sign(b.x-x);cells.push({x,z});}while(z!==b.z){z+=Math.sign(b.z-z);cells.push({x,z});}return cells;};
+ const roadQuote=(s,a,b)=>{const cells=roadPath(a,b);const fresh=cells.filter(p=>!at(s,p.x,p.z));const cost=fresh.length*catalog.road.cost;return {cells,fresh,cost,ok:cells.length>0&&fresh.length>0&&cost<=s.cash&&cells.every(p=>!at(s,p.x,p.z)||at(s,p.x,p.z).type==="road")};};
+ const buildRoad=(s,a,b)=>{const q=roadQuote(s,a,b);if(!q.ok)return false;for(const p of q.fresh)build(s,"road",p.x,p.z);return true;};
  const remove=(s,x,z)=>{if(!at(s,x,z))return false;delete s.tiles[key(x,z)];return true;};
  const stats=s=>{const tiles=Object.values(s.tiles), roads=tiles.filter(t=>t.type==="road"), seen=new Set(), groups=[], served={}, lines=[];const demand=tiles.reduce((n,t)=>n+(catalog[t.type].water||0)*t.level,0);const capacity=tiles.reduce((n,t)=>n+(catalog[t.type].supply||0),0);
  for(const r of roads){const k=key(r.x,r.z);if(seen.has(k))continue;const q=[r];seen.add(k);const members=new Set();for(let i=0;i<q.length;i++){const p=q[i];for(const [x,z] of neighbors(p.x,p.z)){const t=at(s,x,z);if(!t)continue;const n=key(x,z);if(t.type==="road"){if(!seen.has(n)){seen.add(n);q.push(t);}}else members.add(n);}}groups.push({roads:q,members});}
@@ -13,5 +17,5 @@ globalThis.City = (function simulation(){
  const produce=(s,x,z)=>{if(at(s,x,z)?.type!=="mill"||s.cash<20||s.queue.filter(j=>j.x===x&&j.z===z).length>=3)return false;s.cash-=20;s.queue.push({x,z,left:8});return true;};
  const upgrade=(s,x,z)=>{const t=at(s,x,z);if(t?.type!=="house"||t.level>=3||s.wood<5||s.cash<100)return false;s.wood-=5;s.cash-=100;t.level++;return true;};
  const restore=raw=>{try{const s=JSON.parse(raw);if(s.schema!==1||typeof s.name!=="string"||!Number.isFinite(s.cash)||s.cash<0||!Number.isFinite(s.wood)||!Number.isInteger(s.ticks)||!Number.isInteger(s.step)||!Array.isArray(s.queue)||!s.tiles||typeof s.tiles!=="object")return null;for(const [k,t] of Object.entries(s.tiles))if(!valid(t.x,t.z)||k!==key(t.x,t.z)||!Object.hasOwn(catalog,t.type)||!Number.isInteger(t.level)||t.level<1||t.level>3)return null;return s;}catch{return null;}};
- return {N,catalog,key,at,valid,neighbors,newCity,build,remove,stats,tick,produce,upgrade,restore,adjacentRoad};
+ return {N,catalog,key,at,valid,neighbors,newCity,build,remove,stats,tick,produce,upgrade,restore,adjacentRoad,roadPath,roadQuote,buildRoad};
 })();
