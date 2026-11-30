@@ -93,7 +93,14 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
           grep -F "package: name='br.com.efg.cawboycity' versionCode='3' versionName='0.1.2'" output/badging.txt
           for f in index.html game.js sim.js babylon.js; do unzip -p "$APK" "assets/$f" | cmp - "cawboy-city/dist/$f"; done
-          (cd output && sha256sum *.apk > SHA256SUMS)
+          cp "$APK" output/cawboy.apk
+          python3 - <<'PY'
+          import pathlib, hashlib, json
+          a=pathlib.Path('output/cawboy.apk').read_bytes()
+          manifest={'package':'br.com.efg.cawboycity','versionCode':3,'versionName':'0.1.2','asset':'cawboy.apk','size':len(a),'sha256':hashlib.sha256(a).hexdigest(),'certificateSha256':'306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'}
+          pathlib.Path('output/update.json').write_text(json.dumps(manifest,indent=2)+'\n')
+          PY
+          (cd output && sha256sum *.apk update.json > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -101,3 +108,52 @@ jobs:
           path: output/
           if-no-files-found: error
           retention-days: 14
+
+  rc-channel:
+    needs: [apk]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: cawboy-rc-channel
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Cawboy-City-0.1.2-alpha-signed
+          path: output
+      - name: Verify and publish test channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(cat output/commit.txt)" = "$GITHUB_SHA"
+          (cd output && sha256sum -c SHA256SUMS)
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          python3 - <<'PY'
+          import pathlib, hashlib, json
+          m=json.loads(pathlib.Path('output/update.json').read_text())
+          a=pathlib.Path('output/cawboy.apk').read_bytes()
+          assert m['package']=='br.com.efg.cawboycity' and m['asset']=='cawboy.apk'
+          assert m['versionCode']==3 and m['versionName']=='0.1.2'
+          assert m['size']==len(a) and m['sha256']==hashlib.sha256(a).hexdigest()
+          assert m['certificateSha256']=='306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
+          PY
+          if gh release view cawboy-rc --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh release view cawboy-rc --repo "$GITHUB_REPOSITORY" --json isPrerelease --jq .isPrerelease)" = true
+            if gh release download cawboy-rc --repo "$GITHUB_REPOSITORY" --pattern update.json --output previous.json; then
+              python3 -c 'import json; old=json.load(open("previous.json")); new=json.load(open("output/update.json")); assert old["package"]==new["package"] and old["versionCode"]<=new["versionCode"]'
+            fi
+          else
+            gh release create cawboy-rc --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title 'Cawboy City — Canal de testes Alpha' --notes 'Somente candidatos assinados para testes. Não é produção.'
+          fi
+          gh release upload cawboy-rc output/cawboy.apk --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload cawboy-rc output/update.json --repo "$GITHUB_REPOSITORY" --clobber
+          mkdir verified
+          gh release download cawboy-rc --repo "$GITHUB_REPOSITORY" --pattern cawboy.apk --pattern update.json --dir verified
+          cmp output/cawboy.apk verified/cawboy.apk
+          cmp output/update.json verified/update.json
+          gh release view cawboy-rc --repo "$GITHUB_REPOSITORY" --json isPrerelease,assets,url
