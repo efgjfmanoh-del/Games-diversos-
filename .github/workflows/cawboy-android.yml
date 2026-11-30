@@ -39,7 +39,9 @@ jobs:
       - run: node --check sim.js && node --check game.js && node tests/logic.cjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: node tests/bake-catalogue.cjs
+      - name: Bake catalogue with bounded Chromium captures
+        timeout-minutes: 6
+        run: timeout 330s node tests/bake-catalogue.cjs
       - run: node tests/browser.cjs
       - run: |
           cd dist
