@@ -1,0 +1,103 @@
+name: Cawboy City Alpha Android
+on:
+  push:
+    branches: [main]
+    paths: ['cawboy-city/**', '.github/workflows/cawboy-android.yml', 'shared/android/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signing-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Validate shared signing credentials
+        env:
+          EFG_KEYSTORE_BASE64: ${{ secrets.EFG_KEYSTORE_BASE64 }}
+          EFG_KEYSTORE_PASSWORD: ${{ secrets.EFG_KEYSTORE_PASSWORD }}
+          EFG_KEY_ALIAS: ${{ secrets.EFG_KEY_ALIAS }}
+          EFG_KEY_PASSWORD: ${{ secrets.EFG_KEY_PASSWORD }}
+          EXPECTED_CERT: '306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
+        run: bash shared/android/validate-signing.sh
+  regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cawboy-city
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --check sim.js && node --check game.js && node tests/logic.cjs
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/browser.cjs
+      - run: |
+          cd dist
+          sha256sum index.html game.js sim.js babylon.js > SHA256SUMS
+          printf '%s\n' "$GITHUB_SHA" > commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cawboy-assets-${{ github.sha }}
+          path: cawboy-city/dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cawboy-captures-${{ github.sha }}
+          path: cawboy-city/*.png
+          if-no-files-found: error
+  apk:
+    needs: [signing-preflight, regression]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - uses: actions/download-artifact@v4
+        with:
+          name: cawboy-assets-${{ github.sha }}
+          path: cawboy-city/dist/
+      - run: |
+          cd cawboy-city/dist
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+          rm SHA256SUMS commit.txt
+      - run: bash shared/android/prepare-sdk.sh
+      - run: gradle --no-daemon :app:assembleRelease
+        working-directory: cawboy-city/android
+      - name: Sign test APK and verify
+        env:
+          EFG_KEYSTORE_BASE64: ${{ secrets.EFG_KEYSTORE_BASE64 }}
+          EFG_KEYSTORE_PASSWORD: ${{ secrets.EFG_KEYSTORE_PASSWORD }}
+          EFG_KEY_ALIAS: ${{ secrets.EFG_KEY_ALIAS }}
+          EFG_KEY_PASSWORD: ${{ secrets.EFG_KEY_PASSWORD }}
+          EXPECTED_CERT: '306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          bash shared/android/sign-apk.sh cawboy-city/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Cawboy-City-0.1.0-alpha.apk
+          APK=output/Cawboy-City-0.1.0-alpha.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
+          grep -F "package: name='br.com.efg.cawboycity' versionCode='1' versionName='0.1.0'" output/badging.txt
+          for f in index.html game.js sim.js babylon.js; do unzip -p "$APK" "assets/$f" | cmp - "cawboy-city/dist/$f"; done
+          (cd output && sha256sum *.apk > SHA256SUMS)
+          printf '%s\n' "$GITHUB_SHA" > output/commit.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cawboy-City-0.1.0-alpha-signed
+          path: output/
+          if-no-files-found: error
+          retention-days: 14
