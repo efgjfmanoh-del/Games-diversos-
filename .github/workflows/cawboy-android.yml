@@ -88,16 +88,16 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          bash shared/android/sign-apk.sh cawboy-city/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Cawboy-City-0.1.0-alpha.apk
-          APK=output/Cawboy-City-0.1.0-alpha.apk
+          bash shared/android/sign-apk.sh cawboy-city/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Cawboy-City-0.1.1-alpha.apk
+          APK=output/Cawboy-City-0.1.1-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
-          grep -F "package: name='br.com.efg.cawboycity' versionCode='1' versionName='0.1.0'" output/badging.txt
+          grep -F "package: name='br.com.efg.cawboycity' versionCode='2' versionName='0.1.1'" output/badging.txt
           for f in index.html game.js sim.js babylon.js; do unzip -p "$APK" "assets/$f" | cmp - "cawboy-city/dist/$f"; done
           (cd output && sha256sum *.apk > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Cawboy-City-0.1.0-alpha-signed
+          name: Cawboy-City-0.1.1-alpha-signed
           path: output/
           if-no-files-found: error
           retention-days: 14
