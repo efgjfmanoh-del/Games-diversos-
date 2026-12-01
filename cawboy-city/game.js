@@ -309,6 +309,17 @@
        log.rotation.z=i===2?.09:0;
      }
    }
+   if(C.catalog[type].supply&&tile.level>1){
+     const tier=tile.level;node.scaling.y=1+(tier-1)*.16;
+     if(type==="well"){
+       cyl("improved well pump",.095,.48,.22,.30,.16,M.metal,node,10);box("pump handle",.23,.035,.04,.14,.52,.16,M.wood,node);
+       if(tier===3){cyl("well auxiliary tank",.21,.32,-.29,.18,.27,M.wood,node,12);cyl("well tank band",.22,.035,-.29,.25,.27,M.metal,node,12);}
+     }else{
+       for(const x of [-.29,.29]){const brace=box("reinforced water tower brace",.045,.76,.045,x,.49,.31,M.wood,node);brace.rotation.z=x<0?.32:-.32;}
+       cyl("additional water riser",.065,1.15,-.23,.59,.30,copper,node,10);
+       if(tier===3){cyl("auxiliary pressure vessel",.23,.41,.27,.23,.22,M.wood,node,14);for(const y of [.12,.34])cyl("vessel iron hoop",.24,.035,.27,y,.22,M.metal,node,14);box("pressure valve",.13,.045,.10,.25,.48,.22,M.metal,node);}
+     }
+   }
    if(["hall","council","marshal","firecentral"].includes(type)){
      const pole=box("flagpole",.023,.80,.025,.34,.74,.44,M.dark,node,false);
      const flag = B.MeshBuilder.CreatePlane("wind flag",{width:.25,height:.13,sideOrientation:B.Mesh.DOUBLESIDE},scene);
@@ -467,8 +478,37 @@
      if (!cityBadges.has(key)) cityBadges.set(key,{symbol,level:tile.level,mesh:statusBadge(tile,symbol)});
    }
  }
- function rebuildNetwork(){while(network.length)network.pop().dispose();if(!overlay)return;const st=C.stats(city);const show=m=>{m.renderingGroupId=2;network.push(m);};
- if(["water","power","sewage","waste"].includes(layer)){const u=st[layer],mat=layer==="water"?M.blue:layer==="power"?powerMat:layer==="sewage"?sewageMat:wasteMat,need=layer==="power"?"power":"water",active=new Set(u.lines);for(const k of u.lines){const r=city.tiles[k];show(box("service junction",.18,.05,.18,r.x,.13,r.z,mat,null,false));for(const [x,z] of C.neighbors(r.x,r.z)){const k2=C.key(x,z);if(active.has(k2)||u.served[k2]||u.connectedSources[k2])show(box("service line",x===r.x?.13:.59,.055,z===r.z?.13:.59,(r.x+x)/2,.13,(r.z+z)/2,mat,null,false));}}for(const t of Object.values(city.tiles)){if(!C.catalog[t.type][need])continue;show(statusBadge(t,u.served[C.key(t.x,t.z)]?layer:"alert"));}}
+ const waterPulses=[],upgradeMotion=new Map();
+ let waterSegmentsData=[],automaticWater=false;
+ const pipeDark=mat("buried water main","#245476"),pipeBlue=mat("water network active","#298fc5"),flowGlow=mat("moving water","#c1f8ff");
+ pipeBlue.emissiveColor.set(.02,.25,.48);flowGlow.emissiveColor.set(.3,.9,1);flowGlow.disableLighting=true;
+ function buildWaterOverlay(st,show){
+   const roadKeys=new Set(st.water.lines),edges=new Map(),flows=C.waterFlow(city,st.water);
+   const edgeKey=(a,b)=>[a,b].sort().join("|");
+   for(const k of roadKeys){const r=city.tiles[k];if(!r)continue;for(const [x,z] of C.neighbors(r.x,r.z)){const n=C.key(x,z);if(roadKeys.has(n)||st.water.connectedSources[n]||st.water.served[n])edges.set(edgeKey(k,n),{from:k,to:n,amount:0});}}
+   for(const flow of flows){const id=edgeKey(flow.from,flow.to);edges.set(id,{...flow,amount:(edges.get(id)?.amount||0)+flow.amount});}
+   const points=[];
+   for(const edge of edges.values()){
+     const a=city.tiles[edge.from],b=city.tiles[edge.to];if(!a||!b)continue;
+     const dx=b.x-a.x,dz=b.z-a.z;
+     show(box("water main in road",dx?.99:.075,.018,dz?.99:.075,(a.x+b.x)/2,.025,(a.z+b.z)/2,edge.amount?pipeBlue:pipeDark,null,false));
+     points.push({...edge,x:a.x,z:a.z,dx,dz});
+   }
+   waterSegmentsData=points;
+   for(const [i,edge] of flows.slice().sort((a,b)=>b.amount-a.amount||a.from.localeCompare(b.from)).slice(0,96).entries()){
+     const a=city.tiles[edge.from],b=city.tiles[edge.to];if(!a||!b)continue;
+     const dx=b.x-a.x,dz=b.z-a.z,pulse=box("directional water pulse",dx?.18:.04,.014,dz?.18:.04,a.x,.041,a.z,flowGlow,null,false);
+     show(pulse);waterPulses.push({pulse,a,dx,dz,phase:(i*.217)%1,amount:edge.amount});
+   }
+   for(const tile of Object.values(city.tiles)){const key=C.key(tile.x,tile.z),c=C.catalog[tile.type];if(c.supply||c.water)show(statusBadge(tile,c.supply?st.water.connectedSources[key]?"water":"alert":st.water.served[key]?"water":"alert"));}
+ }
+ function animateInfrastructure(dt){
+   for(const item of waterPulses){item.phase=(item.phase+dt*(.35+Math.min(.5,item.amount*.025)))%1;item.pulse.position.x=item.a.x+item.dx*item.phase;item.pulse.position.z=item.a.z+item.dz*item.phase;}
+   for(const [key,a] of upgradeMotion){if(a.node.isDisposed()){upgradeMotion.delete(key);continue;}a.time=Math.min(1,a.time+dt/.85);a.node.scaling.y=a.target*(.78+.22*(1-Math.pow(1-a.time,3)));if(a.time===1)upgradeMotion.delete(key);}
+ }
+ function rebuildNetwork(){restoreWorld();while(network.length)network.pop().dispose();waterPulses.length=0;waterSegmentsData=[];if(!overlay)return;const st=C.stats(city);const show=m=>{m.renderingGroupId=2;network.push(m);};
+ if(layer==="water"){buildWaterOverlay(st,show);}
+ else if(["power","sewage","waste"].includes(layer)){const u=st[layer],mat=layer==="water"?M.blue:layer==="power"?powerMat:layer==="sewage"?sewageMat:wasteMat,need=layer==="power"?"power":"water",active=new Set(u.lines);for(const k of u.lines){const r=city.tiles[k];show(box("service junction",.18,.05,.18,r.x,.13,r.z,mat,null,false));for(const [x,z] of C.neighbors(r.x,r.z)){const k2=C.key(x,z);if(active.has(k2)||u.served[k2]||u.connectedSources[k2])show(box("service line",x===r.x?.13:.59,.055,z===r.z?.13:.59,(r.x+x)/2,.13,(r.z+z)/2,mat,null,false));}}for(const t of Object.values(city.tiles)){if(!C.catalog[t.type][need])continue;show(statusBadge(t,u.served[C.key(t.x,t.z)]?layer:"alert"));}}
  else {for(const t of Object.values(city.tiles)){const c=C.catalog[t.type],k=C.key(t.x,t.z),radius=layer==="pollution"?c.pollution:c.service===layer?c.range:0;if(radius&&(layer==="pollution"||C.adjacentRoad(city,t.x,t.z)&&(!c.water||st.water.served[k])&&(!c.power||st.power.served[k]))){const m=B.MeshBuilder.CreateDisc("area",{radius,tessellation:48,sideOrientation:B.Mesh.DOUBLESIDE},scene);m.rotation.x=Math.PI/2;m.position.set(t.x,.09,t.z);m.material=layer==="pollution"?badLand:coverageMat;m.isPickable=false;show(m);}if(t.type==="house"){let m=layer==="pollution"?(st.pollution[k]>0?unserved:coverageMat):layer==="value"?(st.landValue[k]>=75?goodLand:st.landValue[k]>=45?midLand:badLand):(st.local[layer][k]?coverageMat:unserved);show(statusBadge(t,m===unserved||m===badLand?"alert":m===midLand?"happy":"confirm"));if(layer==="value")show(box("land value",.9,.025,.9,t.x,.10,t.z,m,null,false));}}}}
  function makeCitizen(person,road) {
    const p=new B.TransformNode("citizen "+person.id,scene);
@@ -628,6 +668,32 @@
  function stat(id,n,label,value){$(id).innerHTML=icon(n)+'<span><small>'+label+'</small><b>'+value+'</b></span>';}
  function refresh(){const st=C.stats(city);$("cityName").textContent=city.name;stat("money","money","Dinheiro",city.cash.toLocaleString("pt-BR"));stat("people","people","Moradores",st.pop);stat("happy","happy","Felicidade",st.satisfaction+"%");stat("wood","materials","Materiais",city.wood+"/"+st.storage);refreshWorkspace(st);refreshInspection(st);updateCards();const tasks=["No HUB, abra Estradas e escolha Traçar. Arraste do início ao fim e confirme.","Posicione uma residência junto à estrada.","Instale uma torre de água ao lado da mesma rede.","Construa uma serraria longe das moradias.","Selecione a serraria para produzir; melhore residências com madeira."];let tip=tasks[Math.min(city.step,4)];if(city.step>=3&&st.power.coverage<100)tip="Construa um gerador eólico ou usina a carvão.";else if(city.step>=4&&Object.values(st.pollution).some(x=>x>=15))tip="Moradores reclamam da poluição. Abra Indústria para localizar o impacto.";else if(city.step>=4&&!Object.keys(st.local.security).length)tip="Construa uma delegacia de xerife.";else if(city.step>=4&&st.satisfaction<95)tip="Veja Saúde, Bombeiros e Valor no mapa de serviços.";$("tutorial").innerHTML="<strong>"+icon("alert")+" Guia do pioneiro</strong>"+tip;
  const label={water:"Água",power:"Energia",sewage:"Esgoto",waste:"Resíduos",pollution:"Poluição",security:"Segurança",health:"Saúde",fire:"Bombeiros",amenity:"Praças",value:"Valor imobiliário"}[layer];let detail="";if(["water","power","sewage","waste"].includes(layer)){const u=st[layer],max=Math.max(1,u.capacity,u.demand);detail="<div class='capacityrow'>Capacidade <b>"+u.capacity+"</b><div class='meter'><i style='background:#91c66b;width:"+100*u.capacity/max+"%'></i></div></div><div class='capacityrow'>Demanda <b>"+u.demand+"</b><div class='meter'><i style='width:"+100*u.demand/max+"%'></i></div></div><div class='tip'>Cobertura: "+u.coverage+"% • atendido "+u.supplied+"</div>";}else if(layer==="pollution")detail=Object.values(st.pollution).filter(x=>x>0).length+" residências afetadas";else if(layer==="value")detail="Verde: alto · amarelo: médio · vermelho: baixo";else detail=Object.keys(st.local[layer]).length+" residências atendidas";$("waterPanel").innerHTML="<strong>"+icon(layer)+" "+label+"</strong><div>"+detail+"</div>";}
+ // Original synthetic water ambience, no third-party sound samples.
+ const waterSound=(()=>{
+   let ctx=null,source=null,gain=null,target=0;
+   function unlock(){
+     if(ctx){if(ctx.state==="suspended")ctx.resume().catch(()=>{});return;}
+     const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;
+     try{ctx=new AC();const buffer=ctx.createBuffer(1,ctx.sampleRate*4,ctx.sampleRate),samples=buffer.getChannelData(0);let seed=913,slow=0,mid=0;
+       for(let i=0;i<samples.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0;const n=seed/2147483648-1,t=i/ctx.sampleRate;slow=.95*slow+.05*n;mid=.72*mid+.28*n;samples[i]=(mid*.55+slow*.65)*(.65+.23*Math.sin(t*Math.PI*4)+.12*Math.sin(t*Math.PI*7))*Math.min(1,i/200,(samples.length-i-1)/200);}
+       source=ctx.createBufferSource();source.buffer=buffer;source.loop=true;const filter=ctx.createBiquadFilter();filter.type="bandpass";filter.frequency.value=850;filter.Q.value=.55;gain=ctx.createGain();gain.gain.value=0;source.connect(filter);filter.connect(gain);gain.connect(ctx.destination);source.start();ctx.resume().catch(()=>{});
+     }catch(error){record("water-audio-error",{message:String(error)});}
+   }
+   function update(){
+     if(!ctx||!gain)return;const selected=city.tiles[inspectionKey],isWater=!!C.catalog[selected?.type]?.supply;
+     const nearby=Object.values(city.tiles).filter(t=>C.catalog[t.type].supply&&C.adjacentRoad(city,t.x,t.z));
+     const distance=isWater?0:nearby.reduce((n,t)=>Math.min(n,Math.hypot(t.x-cam.target.x,t.z-cam.target.z)),Infinity);
+     const volume=Number.isFinite(city.waterVolume)?Math.max(0,Math.min(1,city.waterVolume)):.55;
+     const next=started&&!document.hidden&&overlay&&layer==="water"&&waterPulses.length?volume*.16*Math.max(0,1-distance/14):0;
+     if(Math.abs(next-target)>.002){target=next;gain.gain.setTargetAtTime(target,ctx.currentTime,.18);}
+   }
+   function chime(){if(!ctx||ctx.state!=="running"||city.waterVolume===0)return;const osc=ctx.createOscillator(),envelope=ctx.createGain(),now=ctx.currentTime,vol=Number.isFinite(city.waterVolume)?city.waterVolume:.55;osc.type="sine";osc.frequency.setValueAtTime(260,now);osc.frequency.exponentialRampToValueAtTime(660,now+.18);envelope.gain.setValueAtTime(.035*vol,now);envelope.gain.exponentialRampToValueAtTime(.0001,now+.25);osc.connect(envelope);envelope.connect(ctx.destination);osc.onended=()=>{osc.disconnect();envelope.disconnect();};osc.start(now);osc.stop(now+.26);}
+   return {unlock,update,chime,state:()=>({context:ctx?.state||"uninitialized",target})};
+ })();
+ document.addEventListener("pointerdown",()=>waterSound.unlock(),{capture:true,once:true});
+ $("waterVolume").oninput=()=>{city.waterVolume=Number($("waterVolume").value);waterSound.update();};
+ $("waterVolume").onchange=()=>save();
+ document.addEventListener("visibilitychange",()=>waterSound.update());
  const workspace = {kind:"city", index:-1, tool:null};
  const hubShortcuts = ["roads","homes","commerce","industry","services","government","amenity"];
  const serviceIds = ["power","water","sewage","waste","fire","security","health","government","education"];
@@ -800,6 +866,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    $("staffToggle").classList.add("hidden");
    $("staffPanel").classList.add("hidden");
    selectionRing.setEnabled(false);
+   if(automaticWater){automaticWater=false;setLayer("water",false);}
  }
  function inspectTile(tile,reason="pointer") {
    const key=C.key(tile.x,tile.z);
@@ -808,6 +875,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
      inspectionKey=key;
      record("inspection-open",{key,type:tile.type,reason});
      setWorkspace(tile.type==="house"&&workspace.tool==="upgrade"?"upgrade":"inspection",workspace.index);
+     if(C.catalog[tile.type].supply&&!overlay){automaticWater=true;setLayer("water",true);}
      tintWorld();
    }
    $("action").classList.add("inspecting");
@@ -828,7 +896,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    const title=building.name;
    const queue=city.queue.filter(job=>C.key(job.x,job.z)===inspectionKey).length;
    const school=schooling?.schools.find(s=>s.key===inspectionKey);
-   const detail=school?" · alunos "+school.enrolled+"/"+school.capacity:building.product?" · fila "+queue:tile.type==="house"?
+   const detail=building.supply?" · Capacidade "+building.supply*tile.level+(stats.water.connectedSources[inspectionKey]?" · Conectada":" · Sem conexão")+(tile.level<3?" · +"+building.supply+" água":""):school?" · alunos "+school.enrolled+"/"+school.capacity:building.product?" · fila "+queue:tile.type==="house"?
      " · água "+(stats.water.served[inspectionKey]?"✓":"!")+" · energia "+(stats.power.served[inspectionKey]?"✓":"!")+
      " · valor "+stats.landValue[inspectionKey]+" · poluição "+stats.pollution[inspectionKey]:"";
    $("selection").textContent=title+detail+(C.upgradeable(tile)?" · Nível "+tile.level+(tile.level<3?" · Melhorar: $"+C.upgradeCost(tile).cash+" / "+C.upgradeCost(tile).wood+" madeira":" · Máximo"):"");
@@ -856,7 +924,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    const upgraded=!mode&&C.upgradeable(t)&&!C.catalog[t.type].product;
    if(mode!=="remove"&&(mode||upgraded))reviseProgress(upgraded?"upgrade":mode,upgraded?4:mode==="road"?3:12);
    sampleCareer(city.cash-before,0,(mode==="remove"?"Demolição: ":mode?"Construção: ":upgraded?"Aprimoramento: ":"Ordem de produção: ")+name,!!mode&&mode!=="remove"||upgraded,upgraded);
-   clearPreview();dust(x,z);rebuild();refresh();save();notify(mode==="remove"?"Removido":mode?"Construído":"Pedido confirmado");if(mode)selectMode(mode);else record("inspection-retained",{key:inspectionKey});}else notify("Requisitos insuficientes");}
+   clearPreview();dust(x,z);rebuild();if(upgraded&&C.catalog[t.type].supply){const key=C.key(x,z),node=objects.get(key);if(node){upgradeMotion.set(key,{node,target:node.scaling.y,time:0});node.scaling.y*=.78;}waterSound.chime();record("water-upgrade",{key,level:t.level,capacity:C.catalog[t.type].supply*t.level});}refresh();save();notify(mode==="remove"?"Removido":mode?"Construído":upgraded?"Aprimorado: "+name:"Pedido confirmado");if(mode)selectMode(mode);else record("inspection-retained",{key:inspectionKey});}else notify("Requisitos insuficientes");}
  let catalogueAtlas=null;function thumbnail(type){const atlas=document.getElementById("renderedCatalogue");if(atlas){const images=catalogueAtlas??=JSON.parse(atlas.textContent);
  const asset=graphicsReady&&(type==="house"?"cabin":visual.nameFor({type}));
  const image=(asset?images["graphics-"+asset]:null)||images[type];if(image)return '<img class="building-thumb" alt="" src="'+image+'">';}const cat=C.categories.find(c=>c.types.includes(type));return '<span class="building-fallback">'+icon(cat?.id||"homes")+'</span>';}
@@ -904,7 +972,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  function openService(n){const i=C.categories.findIndex(c=>c.layer===n);openCategory(i<0?categoryById("power"):i,true);}
  $("water").onclick=()=>openService("water");$("services").onclick=()=>openService("power");
  $("settings").onclick=()=>{$("bulletin").classList.add("hidden");$("menu").classList.toggle("hidden");};$("save").onclick=()=>{if(save())notify("Cidade salva");};$("night").onclick=()=>{manualNight=manualNight===null?true:manualNight?false:null;if(world)updateWeather();notify(manualNight===null?"Iluminação pelo calendário":manualNight?"Prévia noturna":"Prévia diurna");};
- $("diagnostics").onclick=()=>{const report=JSON.stringify({version:"0.1.22",city:city.name,counts:Object.keys(city.tiles).length,fps:engine.getFps(),frameMs:frames,events:logs},null,2);if(window.EFGDiagnostics){window.EFGDiagnostics.exportReport(report);return;}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([report],{type:"application/json"}));a.download="cawboy-diagnostics.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+ $("diagnostics").onclick=()=>{const report=JSON.stringify({version:"0.1.23",city:city.name,counts:Object.keys(city.tiles).length,fps:engine.getFps(),frameMs:frames,events:logs},null,2);if(window.EFGDiagnostics){window.EFGDiagnostics.exportReport(report);return;}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([report],{type:"application/json"}));a.download="cawboy-diagnostics.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
  for(const [id,fn] of [["checkUpdate","check"],["getUpdate","download"],["installUpdate","install"]])$(id).onclick=()=>{if(window.EFGUpdate)window.EFGUpdate[fn]();else notify("Disponível no aplicativo Android");};
  // Independent camera controller: one-finger pan, two-finger centroid/pinch/twist, road drag or explicit navigation.
  const fingers=new Map();let multi=false,roadDrag=false,velocity={x:0,z:0},lastGesture=0;
@@ -1269,6 +1337,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    if(first) W.entry(career,world.elapsed,migrated?"Início da coleta em uma cidade existente":"Fundação municipal");
    quality = Object.hasOwn(profiles,city.graphics)?city.graphics:"Equilibrado";
    applyGrade();
+   $("waterVolume").value=Number.isFinite(city.waterVolume)?Math.max(0,Math.min(1,city.waterVolume)):.55;
    $("graphics").value = quality;
    profileScale=profiles[quality][0];
    shadows.usePercentageCloserFiltering=profiles[quality][2];
@@ -1582,7 +1651,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    $("start").disabled=!!result.raw&&!saved;
    $("startStatus").textContent=result.raw&&!saved?"Save inválido ou indisponível. Preservado sem sobrescrever.":"";
    for(const button of $("saveSlots").querySelectorAll("button")){
-     const index=Number(button.dataset.slot),data=readSlot(index);
+     const index=Number(button.dataset.slot),data=readSlot(index);button.disabled=false;
      button.classList.toggle("active",index===n);button.setAttribute("aria-pressed",String(index===n));
      button.replaceChildren();
      const title=document.createElement("strong");title.textContent="Slot "+index;
@@ -1606,7 +1675,8 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    }catch(error){record("graphics-load-error",{message:String(error)});graphicsReady=false;}
    if(!saved)city.name=$("name").value.trim().slice(0,40)||"Nova Fronteira";
    try{sessionStorage.setItem("efg.cawboy.activeSlot",String(activeSlot));}catch{}
-   started=true;initWorld(!!saved);$("intro").classList.add("hidden");rebuild();refresh();save();
+   try{started=true;initWorld(!!saved);rebuild();refresh();}catch(error){started=false;record("city-start-error",{message:String(error),slot:activeSlot});$("startStatus").textContent="Falha ao abrir a cidade. Save preservado. Reabra o menu.";console.error(error);return;}
+   $("intro").classList.add("hidden");save();
    record("start",{slot:activeSlot,graphics:graphicsReady,assets:visual.metrics()});
    if(!graphicsReady)notify("Gráficos avançados indisponíveis; cidade preservada.");
  };
@@ -1618,7 +1688,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  };
  setInterval(()=>{if(started)tickTown();if(window.EFGUpdate){try{const s=JSON.parse(window.EFGUpdate.status());$("updateStatus").textContent=s.message+" "+s.progress+"%";$("updateAvailable").classList.toggle("hidden",!s.available);}catch(e){record("update-error",{message:String(e)});}}},1000);
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&started)save();else if(started)worldLast=performance.now();});window.addEventListener("resize",()=>{fitResolution();engine.resize();});
- let firstRenderMs=0;
+ let firstRenderMs=0,nextWaterAudio=0;
  engine.runRenderLoop(()=>{const now=performance.now(),dt=Math.min(.05,(now-lastFrame)/1000);lastFrame=now;if(frames.length>=180)frames.shift();frames.push(Math.round(engine.getDeltaTime()*10)/10);
  if(started && !document.hidden && frames.length===180 && now-qualityCheck>5000){
    qualityCheck=now;
@@ -1628,7 +1698,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  }
  environmentalFrame(now,dt);
  if(graphicsReady&&started)visual.update(cam,conditions,dt,now,quality);
- if(started){syncFireEffects(dt);animateFreight();animateEmergencyWagons();}
+ if(started){syncFireEffects(dt);animateFreight();animateEmergencyWagons();animateInfrastructure(dt);if(now>=nextWaterAudio){nextWaterAudio=now+250;waterSound.update();}}
  if(started&&!document.hidden)animateAgents(Math.min(.15,Math.max(0,engine.getDeltaTime()/1000)));if(!fingers.size&&now-lastGesture<220&&Math.hypot(velocity.x,velocity.z)>.002){cam.target.x+=velocity.x*.16;cam.target.z+=velocity.z*.16;velocity.x*=.82;velocity.z*=.82;clampCamera();}
  for(const w of wind)if(w.p.isEnabled()){const sway=(.7+.3*Math.sin(now*.0018+w.phase))*w.amount;w.p.rotation.z=-conditions.x*sway*.18;w.p.rotation.x=conditions.z*sway*.18;}
  for(const r of ripples){r.z+=dt*(.45+conditions.z*.024);if(r.z>48)r.z=-19;r.o.position.z=r.z;r.o.position.x=-5.8+Math.sin(r.z*.21)*1.05+r.offset;}
@@ -1656,5 +1726,5 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  inspectWorld:(elapsed)=>{world.elapsed=elapsed;updateWeather();},
  emergencyState:()=>({events:city.town.events.map(e=>({...e})),wagons:emergencyWagons.size}),demographics:()=>F.demographics(residents,workforce,city.town.hires),educationState:()=>({students:schooling.students,enrolled:schooling.enrolled,capacity:schooling.capacity,schools:schooling.schools}),refreshNpcRoutes:()=>{routesDirty=true;updateDestinations();},npcState:()=>agents.map(a=>({id:a.person.id,state:a.state,visible:a.p.isEnabled(),x:a.p.position.x,z:a.p.position.z,path:a.path.length,home:a.person.home,goal:a.goal,blocked:a.blocked,routeChanges:a.routeChanges,distanceTravelled:a.distanceTravelled,road:{x:a.x,z:a.z},phase:a.phase})),
  renderMetrics:()=>({fps:engine.getFps(),frames:frames.slice(),meshes:scene.meshes.length,activeMeshes:scene.getActiveMeshes().length,indices:scene.getActiveIndices(),drawCalls:metrics.drawCallsCounter.current,heap:performance.memory?.usedJSHeapSize??null,width:engine.getRenderWidth(),height:engine.getRenderHeight(),initialLoadMs:Math.round(firstRenderMs)}),
- catalogTypes:()=>Object.keys(C.catalog),iconGlyphs:()=>WEST_ICONS,prepareBake:(type,tier=1,asset=null)=>{if(started||!C.catalog[type]||![1,2,3].includes(tier))throw Error("Invalid bake request");if(window.__bakeModel){clearNode(window.__bakeModel);window.__bakeModel=null;}mills.length=0;smokes.length=0;windProps.length=0;for(const m of scene.meshes)m.setEnabled(false);scene.fogEnabled=false;scene.clearColor=new B.Color4(.91,.83,.68,1);const p=asset?visual.spawn(asset,"graphics thumbnail",15,15,{preview:true}):model({type,x:15,z:15,level:tier});window.__bakeModel=p;box("catalogue display base",1.12,.065,1.12,0,-.04,0,M.green,p,false);p.computeWorldMatrix(true);for(const m of p.getChildMeshes())m.computeWorldMatrix(true);const bounds=p.getHierarchyBoundingVectors(true),center=bounds.min.add(bounds.max).scale(.5),ext=bounds.max.subtract(bounds.min);cam.lowerRadiusLimit=.2;cam.alpha=Math.PI/4;cam.beta=1.04;cam.target.copyFrom(center);cam.radius=Math.max(ext.x,ext.y,ext.z)*2.5;cam.fov=.73;sun.position.set(13,20,22);sun.direction.set(.2,-1,-.5);window.__bakeFrame=scene.getFrameId();return {meshes:p.getChildMeshes().length};},bakeReady:()=>!!window.__bakeModel&&scene.getFrameId()>window.__bakeFrame+2&&window.__bakeModel.getChildMeshes().every(m=>m.isReady(true)),choose,confirm,selectMode,roadPreview,state:()=>city,stats:()=>C.stats(city),fps:()=>engine.getFps(),cameraRadius:()=>cam.radius,cameraState:()=>({x:cam.target.x,z:cam.target.z,alpha:cam.alpha,radius:cam.radius}),renderSize:()=>({width:engine.getRenderWidth(),height:engine.getRenderHeight()}),terrainSampling:()=>({graphics:graphicsReady,advancedMaterial:outskirts.material.name==="EFG dry loam and floodplain",u:soil.wrapU,v:soil.wrapV,outerU:outerTex.wrapU,outerV:outerTex.wrapV,repeat:B.Texture.WRAP_ADDRESSMODE,outerScale:outerUVScale*soil.uScale,sharedMaterial:outskirts.material===ground.material,sharedTexture:outskirts.material.diffuseTexture===soil,textureReady:soil.isReady(),outerVisible:outskirts.isEnabled()&&outskirts.isVisible&&outskirts.material.isReady(outskirts),outerSize}),waterSegments:()=>network.length,setLayer,artState:()=>({guide:!!$("guidePortrait").naturalWidth,icons:document.querySelectorAll(".wicon[data-icon]").length,rasterIcons:document.querySelectorAll("img.wicon").length,categoryIcons:$("catTabs").querySelectorAll(".wicon").length}),previewState:()=>({exists:!!preview,meshes:preview?preview.getChildMeshes().length:0,grey:greyOriginals.size,area:!!previewArea,selected,mode}),wideView:()=>{cam.target.set(15.5,0,15.5);cam.radius=65;},outerRay:(x,z)=>new B.Ray(new B.Vector3(x,100,z),new B.Vector3(0,-1,0),200).intersectsMesh(outskirts).hit};
+ catalogTypes:()=>Object.keys(C.catalog),iconGlyphs:()=>WEST_ICONS,prepareBake:(type,tier=1,asset=null)=>{if(started||!C.catalog[type]||![1,2,3].includes(tier))throw Error("Invalid bake request");if(window.__bakeModel){clearNode(window.__bakeModel);window.__bakeModel=null;}mills.length=0;smokes.length=0;windProps.length=0;for(const m of scene.meshes)m.setEnabled(false);scene.fogEnabled=false;scene.clearColor=new B.Color4(.91,.83,.68,1);const p=asset?visual.spawn(asset,"graphics thumbnail",15,15,{preview:true}):model({type,x:15,z:15,level:tier});window.__bakeModel=p;box("catalogue display base",1.12,.065,1.12,0,-.04,0,M.green,p,false);p.computeWorldMatrix(true);for(const m of p.getChildMeshes())m.computeWorldMatrix(true);const bounds=p.getHierarchyBoundingVectors(true),center=bounds.min.add(bounds.max).scale(.5),ext=bounds.max.subtract(bounds.min);cam.lowerRadiusLimit=.2;cam.alpha=Math.PI/4;cam.beta=1.04;cam.target.copyFrom(center);cam.radius=Math.max(ext.x,ext.y,ext.z)*2.5;cam.fov=.73;sun.position.set(13,20,22);sun.direction.set(.2,-1,-.5);window.__bakeFrame=scene.getFrameId();return {meshes:p.getChildMeshes().length};},bakeReady:()=>!!window.__bakeModel&&scene.getFrameId()>window.__bakeFrame+2&&window.__bakeModel.getChildMeshes().every(m=>m.isReady(true)),choose,confirm,selectMode,roadPreview,state:()=>city,stats:()=>C.stats(city),fps:()=>engine.getFps(),cameraRadius:()=>cam.radius,cameraState:()=>({x:cam.target.x,z:cam.target.z,alpha:cam.alpha,radius:cam.radius}),renderSize:()=>({width:engine.getRenderWidth(),height:engine.getRenderHeight()}),terrainSampling:()=>({graphics:graphicsReady,advancedMaterial:outskirts.material.name==="EFG dry loam and floodplain",u:soil.wrapU,v:soil.wrapV,outerU:outerTex.wrapU,outerV:outerTex.wrapV,repeat:B.Texture.WRAP_ADDRESSMODE,outerScale:outerUVScale*soil.uScale,sharedMaterial:outskirts.material===ground.material,sharedTexture:outskirts.material.diffuseTexture===soil,textureReady:soil.isReady(),outerVisible:outskirts.isEnabled()&&outskirts.isVisible&&outskirts.material.isReady(outskirts),outerSize}),waterSegments:()=>network.length,waterState:()=>({edges:waterSegmentsData,pulses:waterPulses.map(p=>({phase:p.phase,x:p.pulse.position.x,z:p.pulse.position.z,amount:p.amount})),upgrades:upgradeMotion.size,audio:waterSound.state(),overlay,layer}),setLayer,artState:()=>({guide:!!$("guidePortrait").naturalWidth,icons:document.querySelectorAll(".wicon[data-icon]").length,rasterIcons:document.querySelectorAll("img.wicon").length,categoryIcons:$("catTabs").querySelectorAll(".wicon").length}),previewState:()=>({exists:!!preview,meshes:preview?preview.getChildMeshes().length:0,grey:greyOriginals.size,area:!!previewArea,selected,mode}),wideView:()=>{cam.target.set(15.5,0,15.5);cam.radius=65;},outerRay:(x,z)=>new B.Ray(new B.Vector3(x,100,z),new B.Vector3(0,-1,0),200).intersectsMesh(outskirts).hit};
 })();
