@@ -1,7 +1,7 @@
 name: Cawboy City Alpha Android
 on:
   push:
-    branches: [main]
+    branches: [main, 'cawboy/graphics-lab-ci-recovery']
     paths: ['cawboy-city/**', '.github/workflows/cawboy-android.yml', 'shared/android/**']
   workflow_dispatch:
 permissions:
@@ -42,13 +42,14 @@ jobs:
         id: graphics-cache
         with:
           path: cawboy-city/graphics-lab/output
-          key: cawboy-glb-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cawboy-city/graphics-lab/*.py', 'cawboy-city/graphics-lab/*.json', 'cawboy-city/graphics-lab/*.mjs', 'cawboy-city/package-lock.json') }}
+          key: cawboy-glb-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cawboy-city/graphics-lab/*.py', 'cawboy-city/graphics-lab/*.json', 'cawboy-city/graphics-lab/*.mjs', 'cawboy-city/package-lock.json') }}
       - if: steps.graphics-cache.outputs.cache-hit != 'true'
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender
+          sudo apt-get install -y blender python3-numpy
           blender --version
-          blender -b --threads 2 --python-exit-code 1 --python graphics-lab/produce.py -- --output graphics-lab/raw
+          blender -b --python-use-system-env --python-exit-code 1 --python-expr "import numpy; print('Blender NumPy:', numpy.__version__)"
+          blender -b --python-use-system-env --threads 2 --python-exit-code 1 --python graphics-lab/produce.py -- --output graphics-lab/raw
           node graphics-lab/optimize.mjs graphics-lab/raw graphics-lab/output
       - run: |
           node graphics-lab/validate.cjs graphics-lab/output
