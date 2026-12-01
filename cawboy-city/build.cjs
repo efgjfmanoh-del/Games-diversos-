@@ -1,1 +1,1 @@
-const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});for(const f of ['index.html','sim.js','world.js','game.js'])fs.copyFileSync(f,'dist/'+f);fs.copyFileSync(require.resolve('babylonjs/babylon.js'),'dist/babylon.js');
+const fs=require('node:fs');fs.mkdirSync('dist',{recursive:true});for(const f of ['index.html','sim.js','world.js','town.js','game.js'])fs.copyFileSync(f,'dist/'+f);fs.copyFileSync(require.resolve('babylonjs/babylon.js'),'dist/babylon.js');
