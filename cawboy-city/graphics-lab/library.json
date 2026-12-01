@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "license": "Original EFG project artwork",
+  "assets": {
+    "cabin": {"kind":"building","lod":true},
+    "ranch": {"kind":"building","lod":true},
+    "saloon": {"kind":"building","lod":true},
+    "sheriff": {"kind":"building","lod":true},
+    "store": {"kind":"building","lod":true},
+    "tower": {"kind":"building","lod":true},
+    "cottonwood": {"kind":"vegetation","lod":true},
+    "hay": {"kind":"prop","lod":false}
+  }
+}

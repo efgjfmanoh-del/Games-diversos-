@@ -1,15 +1,20 @@
 {
   "name": "efg-cawboy-city",
-  "version": "0.1.19",
+  "version": "0.1.20",
   "private": true,
   "dependencies": {
-    "babylonjs": "8.32.0"
+    "babylonjs": "8.32.0",
+    "babylonjs-loaders": "8.32.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.2.1",
+    "@gltf-transform/extensions": "4.2.1",
+    "@gltf-transform/functions": "4.2.1",
+    "meshoptimizer": "0.24.0",
     "playwright": "1.51.1"
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node tests/world.cjs && node tests/town.cjs && node tests/logic.cjs && node tests/browser.cjs"
+    "test": "node tests/world.cjs && node tests/town.cjs && node tests/logic.cjs && node tests/browser.cjs && node tests/graphics.cjs"
   }
 }
