@@ -44,10 +44,16 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return !GAME.equals(request.getUrl().toString()); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                String url = request.getUrl().toString();
-                String file = GAME.equals(url) ? "index.html" : url.equals("https://appassets.androidplatform.net/sim.js") ? "sim.js" : url.equals("https://appassets.androidplatform.net/town.js") ? "town.js" : url.equals("https://appassets.androidplatform.net/world.js") ? "world.js" : url.equals("https://appassets.androidplatform.net/game.js") ? "game.js" : url.equals("https://appassets.androidplatform.net/babylon.js") ? "babylon.js" : null;
-                if (file != null) {
-                    try { return new WebResourceResponse(file.endsWith(".js") ? "application/javascript" : "text/html","UTF-8",getAssets().open(file)); }
+                android.net.Uri uri = request.getUrl();
+                String path = uri.getPath();
+                if ("https".equals(uri.getScheme()) && "appassets.androidplatform.net".equals(uri.getAuthority())
+                        && path != null && uri.getQuery() == null
+                        && (path.matches("/(?:index\\.html|(?:sim|town|world|game|babylon|visual-engine|babylonjs\\.loaders\\.min|meshopt_decoder)\\.js)")
+                            || path.matches("/graphics/(?:manifest\\.json|[a-z-]+\\.glb)"))) {
+                    String file = path.substring(1);
+                    String type = file.endsWith(".glb") ? "model/gltf-binary" : file.endsWith(".json") ? "application/json"
+                        : file.endsWith(".js") ? "application/javascript" : "text/html";
+                    try { return new WebResourceResponse(type,file.endsWith(".glb") ? null : "UTF-8",getAssets().open(file)); }
                     catch (java.io.IOException ignored) {}
                 }
                 return new WebResourceResponse("text/plain","UTF-8",404,"Not Found",java.util.Collections.emptyMap(),new java.io.ByteArrayInputStream(new byte[0]));
