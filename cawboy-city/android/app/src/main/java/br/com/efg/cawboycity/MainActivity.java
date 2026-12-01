@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return !GAME.equals(request.getUrl().toString()); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 String url = request.getUrl().toString();
-                String file = GAME.equals(url) ? "index.html" : url.equals("https://appassets.androidplatform.net/sim.js") ? "sim.js" : url.equals("https://appassets.androidplatform.net/game.js") ? "game.js" : url.equals("https://appassets.androidplatform.net/babylon.js") ? "babylon.js" : null;
+                String file = GAME.equals(url) ? "index.html" : url.equals("https://appassets.androidplatform.net/sim.js") ? "sim.js" : url.equals("https://appassets.androidplatform.net/world.js") ? "world.js" : url.equals("https://appassets.androidplatform.net/game.js") ? "game.js" : url.equals("https://appassets.androidplatform.net/babylon.js") ? "babylon.js" : null;
                 if (file != null) {
                     try { return new WebResourceResponse(file.endsWith(".js") ? "application/javascript" : "text/html","UTF-8",getAssets().open(file)); }
                     catch (java.io.IOException ignored) {}

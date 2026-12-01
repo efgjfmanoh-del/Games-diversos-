@@ -1,6 +1,6 @@
 {
   "name": "efg-cawboy-city",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "dependencies": {
     "babylonjs": "8.32.0"
@@ -10,6 +10,6 @@
   },
   "scripts": {
     "build": "node build.cjs",
-    "test": "node tests/logic.cjs && node tests/browser.cjs"
+    "test": "node tests/world.cjs && node tests/logic.cjs && node tests/browser.cjs"
   }
 }
