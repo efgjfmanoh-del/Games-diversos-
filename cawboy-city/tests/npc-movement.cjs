@@ -14,7 +14,7 @@ await page.evaluate(()=>{
  data.world={version:1,rate:5000,elapsed:174,stamp:Date.now(),seed:1880};
  localStorage.setItem('efg.cawboy.save.1',JSON.stringify(data));
 });
-await page.reload();await page.locator('#start').click();
+await page.reload();await page.locator('#start').click();await page.locator('#intro').waitFor({state:'hidden',timeout:60000});
 await page.waitForFunction(()=>window.__cityTest?.npcState().length>=12);
 const pop=await page.evaluate(()=>window.__cityTest.stats().pop);A.equal(pop,36);
 const snap=()=>page.evaluate(()=>window.__cityTest.npcState());

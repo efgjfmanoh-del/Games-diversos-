@@ -49,7 +49,7 @@
       for(const node of entities.rootNodes)node.parent=layer;
       for(const mesh of layer.getChildMeshes()){
         if(!mesh.getTotalVertices())continue;
-        mesh.isPickable=false;
+        mesh.isPickable=true;
         mesh.receiveShadows=true;
         if(cast)shadows.addShadowCaster(mesh);
       }
@@ -79,6 +79,7 @@
         if(near!==high){tier.high.setEnabled(near);tier.low.setEnabled(!near);}
       }
       for(const node of foliage){
+        if(node.isDisposed()||!node.isEnabled())continue;
         const sway=.014*(.75+.25*Math.sin(now*.002+node.position.x));
         node.rotation.x=weather.z*sway;
         node.rotation.z=-weather.x*sway;
