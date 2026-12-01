@@ -18,7 +18,7 @@ public final class UpdateCenter {
     private static final String ROOT="https://github.com/efgjfmanoh-del/Games-diversos-/releases/download/cawboy-rc/";
     private static final String PACKAGE="br.com.efg.cawboycity";
     private static final String CERT="306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10";
-    private static final int INSTALLED=28;
+    private static final int INSTALLED=29;
     private final Activity activity;
     private final DownloadManager dm;
     private final SharedPreferences prefs;

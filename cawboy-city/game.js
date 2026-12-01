@@ -166,9 +166,7 @@
    const x=random()*58-13,z=random()*58-13;
    if(x>=-1&&x<=32&&z>=-1&&z<=32||x<-3&&x>-8)continue;
    const scale=.7+random()*.85;
-   if(i%4===0)tree(x,z,scale,upland[(i/4)%upland.length]);
-   else if(i%3===0)cactus(x,z,scale);
-   else dryGrass(x,z,scale);
+   const p=i%4===0?tree(x,z,scale,upland[(i/4)%upland.length]):i%3===0?cactus(x,z,scale):dryGrass(x,z,scale);scenery.push({p,x:Math.round(x),z:Math.round(z)});
  }
  for(let i=0;i<54;i++){
    const z=-22+i*1.5,x=-5.8+Math.sin(z*.21)*1.05+(i%2?1:-1)*(1.8+random()*.7);
@@ -181,7 +179,7 @@
  const river=B.MeshBuilder.CreateRibbon("frontier river",{pathArray:rv,sideOrientation:B.Mesh.DOUBLESIDE},scene);river.material=riverMat;river.isPickable=false;
  const rippleMat=mat("water highlights","#B2D9C6");rippleMat.alpha=.47;
  const ripples=[];for(let i=0;i<30;i++){const z=random()*65-19;const o=box("river ripple",.35+random()*.55,.008,.035,-5.8+Math.sin(z*.21)*1.05+(random()-.5)*2.1,.002,z,rippleMat,null,false);ripples.push({o,z,offset:o.position.x-(-5.8+Math.sin(z*.21)*1.05)});}
- for(let i=0;i<14;i++){const angle=i/14*Math.PI*2,r=35+random()*9,cx=15+Math.cos(angle)*r,cz=15+Math.sin(angle)*r;const pos=[],idx=[],rings=5,n=18,height=3+random()*5,rad=4+random()*4;for(let j=0;j<rings;j++){for(let k=0;k<n;k++){const an=k/n*Math.PI*2,rr=rad*(1-j*.20)*(1+.14*Math.sin(k*2.7+i)+.07*Math.cos(j*3+k));pos.push(cx+Math.cos(an)*rr,j/(rings-1)*height*(.88+.12*Math.sin(k*1.3+i)),cz+Math.sin(an)*rr);}}for(let j=0;j<rings-1;j++)for(let k=0;k<n;k++){const v=j*n+k,w=j*n+(k+1)%n;idx.push(v,w,v+n,w,w+n,v+n);}for(let k=1;k<n-1;k++)idx.push((rings-1)*n,(rings-1)*n+k,(rings-1)*n+k+1);const mesh=new B.Mesh("eroded sandstone ridge",scene),vd=new B.VertexData();vd.positions=pos;vd.indices=idx;vd.normals=[];B.VertexData.ComputeNormals(pos,idx,vd.normals);vd.applyToMesh(mesh);mesh.material=M.rock;mesh.isPickable=false;}
+ for(let i=0;i<14;i++){const angle=i/14*Math.PI*2,r=35+random()*9,cx=15+Math.cos(angle)*r,cz=15+Math.sin(angle)*r;const pos=[],idx=[],rings=5,n=18,height=3+random()*5,rad=4+random()*4;for(let j=0;j<rings;j++){for(let k=0;k<n;k++){const an=k/n*Math.PI*2,rr=rad*(1-j*.20)*(1+.14*Math.sin(k*2.7+i)+.07*Math.cos(j*3+k));pos.push(cx+Math.cos(an)*rr,j/(rings-1)*height*(.88+.12*Math.sin(k*1.3+i)),cz+Math.sin(an)*rr);}}for(let j=0;j<rings-1;j++)for(let k=0;k<n;k++){const v=j*n+k,w=j*n+(k+1)%n;idx.push(v,w,v+n,w,w+n,v+n);}for(let k=1;k<n-1;k++)idx.push((rings-1)*n,(rings-1)*n+k,(rings-1)*n+k+1);const mesh=new B.Mesh("eroded sandstone ridge",scene),vd=new B.VertexData();vd.positions=pos;vd.indices=idx;vd.normals=[];B.VertexData.ComputeNormals(pos,idx,vd.normals);vd.applyToMesh(mesh);mesh.material=M.rock;mesh.isPickable=false;if(cx+rad>=0&&cz+rad>=0&&cx-rad<48&&cz-rad<48){if(cx>cz)mesh.position.x=49+rad-cx;else mesh.position.z=49+rad-cz;}}
  for(let i=0;i<5;i++){const p=new B.TransformNode("distant bird",scene);const wings=[box("wing",.19,.025,.055,-.10,0,0,M.dark,p,false),box("wing",.19,.025,.055,.10,0,0,M.dark,p,false)];birds.push({p,wings,phase:i*1.2});}
  const ringPoints=[[-.48,-.48],[.48,-.48],[.48,.48],[-.48,.48],[-.48,-.48]];
  const selectionRing=B.MeshBuilder.CreateLines("inspection outline",{points:ringPoints.map(([x,z])=>new B.Vector3(x,0,z))},scene);
@@ -189,7 +187,7 @@
  selectionRing.isPickable=false;
  selectionRing.setEnabled(false);
  const objects=new Map(),network=[],agents=[],effects=[],roadGhosts=[];let roadStart=null,roadEnd=null;let gridVisible=false,navOnly=false;
- const gridLines=[];for(let i=0;i<=32;i++){gridLines.push([new B.Vector3(i-.5,.015,-.5),new B.Vector3(i-.5,.015,31.5)]);gridLines.push([new B.Vector3(-.5,.015,i-.5),new B.Vector3(31.5,.015,i-.5)]);}const buildGrid=B.MeshBuilder.CreateLineSystem("build grid",{lines:gridLines},scene);buildGrid.color=B.Color3.FromHexString("#E6D4A4");buildGrid.alpha=.38;buildGrid.isPickable=false;buildGrid.setEnabled(false);const originalColors=new Map(Object.values(M).filter(m=>m!==M.blue).map(m=>[m,m.diffuseColor.clone()]));
+ function createBuildGrid(size){const lines=[];for(let i=0;i<=size;i++){lines.push([new B.Vector3(i-.5,.015,-.5),new B.Vector3(i-.5,.015,size-.5)]);lines.push([new B.Vector3(-.5,.015,i-.5),new B.Vector3(size-.5,.015,i-.5)]);}const grid=B.MeshBuilder.CreateLineSystem("build grid",{lines},scene);grid.color=B.Color3.FromHexString("#E6D4A4");grid.alpha=.38;grid.isPickable=false;grid.setEnabled(false);return grid;}let buildGrid=createBuildGrid(32),renderedTerritory=32;const originalColors=new Map(Object.values(M).filter(m=>m!==M.blue).map(m=>[m,m.diffuseColor.clone()]));
  const powerMat=mat("power network","#F2C44B");powerMat.emissiveColor=new B.Color3(.8,.48,.02);const coverageMat=mat("coverage","#6BC579");coverageMat.alpha=.45;const badLand=mat("pollution area","#C95A38");badLand.alpha=.29;const goodLand=mat("good land","#77B866");goodLand.alpha=.52;const midLand=mat("medium land","#D4B158");midLand.alpha=.52;const wallMats=["#B48253","#D3BA8E","#7D8B78","#A65D45","#B1A093","#806346"].map((c,i)=>mat("house wall "+i,c));const roofMats=["#634733","#934C3D","#536756","#77685B","#59463E","#906D43"].map((c,i)=>mat("roof "+i,c));const mills=[],smokes=[];const smokeMat=mat("chimney smoke","#796F62");smokeMat.alpha=.4;const sewageMat=mat("sewage network","#B79A78");sewageMat.emissiveColor=new B.Color3(.35,.19,.08);const wasteMat=mat("waste network","#B18BD5");wasteMat.emissiveColor=new B.Color3(.37,.14,.48);const unserved=mat("unserved","#CA563B");unserved.emissiveColor=new B.Color3(.5,.07,.02);const ghost=box("preview",.92,.035,.92,0,.025,0,M.blue,null,false);ghost.isVisible=false;ghost.material=mat("valid","#82C378");ghost.material.alpha=.65;let preview=null,previewOutline=null,previewArea=null;const ghostValid=mat("western ghost valid","#83DB72"),ghostInvalid=mat("western ghost invalid","#E36147");ghostValid.alpha=.67;ghostInvalid.alpha=.67;ghostValid.emissiveColor=new B.Color3(.14,.35,.07);ghostInvalid.emissiveColor=new B.Color3(.34,.08,.03);const previewMaterials=new Map();const grey=mat("planning neutral","#B8BEC1");grey.specularColor=B.Color3.Black();const greyOriginals=new Map();
  const roadSurfaces = new Map();
  const puddleMaterial=mat("water on packed dirt","#637477");
@@ -197,8 +195,8 @@
  puddleMaterial.specularColor.setAll(.54);
  puddleMaterial.specularPower=34;
  const roadDirections = [[0,1],[1,0],[0,-1],[-1,0]];
- function roadSurface(mask) {
-   if(roadSurfaces.has(mask))return roadSurfaces.get(mask);
+ function roadSurface(mask,avenue=false) {
+   const cacheKey=mask+(avenue?16:0);if(roadSurfaces.has(cacheKey))return roadSurfaces.get(cacheKey);
    const texture = new B.DynamicTexture("frontier road "+mask,{width:128,height:128},scene,true);
    texture.hasAlpha=true;
    const ctx = texture.getContext(), center=64;
@@ -207,7 +205,7 @@
    for(const [width,color] of [[113,"#936e4266"],[104,"#9c784aa8"],[93,"#a17e50"],[76,"#b18a57"]]){
      ctx.strokeStyle=color;
      ctx.fillStyle=color;
-     ctx.lineWidth=width;
+     ctx.lineWidth=avenue?Math.min(128,width+14):width;
      ctx.lineCap="round";
      for(const [x,z] of ends){
        ctx.beginPath();ctx.moveTo(center,center);ctx.lineTo(center+x*77,center-z*77);ctx.stroke();
@@ -232,7 +230,7 @@
    surface.useAlphaFromDiffuseTexture=true;
    surface.transparencyMode=B.Material.MATERIAL_ALPHABLEND;
    surface.specularColor.setAll(.028);
-   roadSurfaces.set(mask,surface);
+   roadSurfaces.set(cacheKey,surface);
    return surface;
  }
  function roadNoise(index,channel) {
@@ -245,7 +243,7 @@
    const road = B.MeshBuilder.CreateGround("continuous road",{width:1,height:1},scene);
    road.parent=parent;
    road.position.y=.009;
-   road.material=roadSurface(mask);
+   road.material=roadSurface(mask,F.landUse(C,tile.x,tile.z)==="avenue");
    road.receiveShadows=true;
    road.isPickable=false;
    if((tile.x*3+tile.z)%5===0){
@@ -288,6 +286,7 @@
    if(tile.type==="mill")installMillDrive(node);
    const {type}=tile;
    if(type==="road")return node;
+   if(["market","bakery","butcher","tailor","funeral","builders"].includes(type)){const v=C.variant(tile),trim=wallMats[v],roof=roofMats[v];box("business porch fascia",.82,.085,.10,0,.57,.49,trim,node);for(const x of [-.31,.31])box("business corner planter",.12,.12,.16,x,.08,.42,v%2?M.wood:M.rock,node);if(v%3===0){const canopy=box("business awning",.89,.055,.27,0,.59,.57,roof,node);canopy.rotation.x=.12;}else if(v%3===1){box("business upper facade",.51,.18,.08,0,.83,.30,trim,node);}else{for(const x of [-.32,.32])box("business porch post",.04,.48,.04,x,.27,.55,M.wood,node);}}
    if(["brickworks","quarry","workshop","textile"].includes(type)){const i=["brickworks","quarry","workshop","textile"].indexOf(type);if(i===0){cyl("brick kiln",.26,.74,.30,.40,-.26,M.rock,node,8);for(let j=0;j<4;j++)box("brick stack",.28,.06,.20,.28,.08+j*.06,.25,M.roof,node);}if(i===1){for(let j=0;j<5;j++)box("quarry stone",.18,.11+j*.04,.18,-.34+j*.15,.1,.30,M.rock,node);}if(i===2){for(let j=0;j<4;j++)box("wood planks",.42,.05,.14,.21,.08+j*.05,.30,M.light,node);box("workbench",.39,.07,.21,-.22,.32,.38,M.wood,node);}if(i===3){cyl("textile exhaust",.12,1.08,.30,.58,-.28,M.metal,node,8);for(let j=0;j<3;j++)cyl("fabric roll",.13,.22,-.25+j*.18,.16,.32,wallMats[j],node,8);}}
    if(["house","saloon","hotel","store","general","hall","sheriff","marshal","clinic","hospital","council","depot","fire","firecentral"].includes(type)){
      box("oil lamp bracket",.105,.025,.035,-.29,.48,.43,M.dark,node,false);
@@ -475,7 +474,7 @@
  }
  const worldGrass=[];
  function rebuild() {
-   if(graphicsReady)visual.coverGround(worldGrass.filter(p=>!C.at(city,Math.round(p.x),Math.round(p.z))&&!city.town?.construction?.plots?.[C.key(Math.round(p.x),Math.round(p.z))]));
+   syncTerritory();if(graphicsReady)visual.coverGround(worldGrass.filter(p=>!C.at(city,Math.round(p.x),Math.round(p.z))&&!city.town?.construction?.plots?.[C.key(Math.round(p.x),Math.round(p.z))]));
 
    restoreWorld();
    for(const s of scenery)s.p.setEnabled(!C.at(city,s.x,s.z)&&!city.town?.construction?.plots?.[C.key(s.x,s.z)]);
@@ -983,7 +982,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
      mesh=>buildingMeshes.has(mesh)&&mesh.isEnabled()&&mesh.isVisible&&mesh.visibility>0);
    return hit.hit?city.tiles[buildingMeshes.get(hit.pickedMesh)]:null;
  }
- function choose(x,z){if(!started||!C.valid(x,z)||workspace.kind==="services")return;if(mode==="road"){roadPreview({x,z},{x,z});return;}const t=C.at(city,x,z);if(!mode){if(t)inspectTile(t);else if(city.town.construction?.plots?.[C.key(x,z)]){const p=city.town.construction.plots[C.key(x,z)];notify(C.catalog[p.type].name+" · "+p.status);$("weatherPanel").classList.remove("hidden");renderWeather();}return;}selected={x,z};const allowed=mode==="remove"?!!t:mode?C.canBuild(city,mode,x,z):!!t;ghost.position.set(x,.03,z);ghost.material.diffuseColor=B.Color3.FromHexString(allowed?"#79CB80":"#D55B43");ghost.isVisible=!!mode||!!t;if(mode&&mode!=="remove")makePreview(mode,x,z,allowed);showRotate(!!mode&&mode!=="road"&&mode!=="remove");document.body.classList.toggle("placing",!!mode);if(mode&&mode!=="remove"&&workspace.kind!=="placement")setWorkspace("placement",workspace.index);$("action").classList.toggle("hidden",!mode&&!t);$("confirm").disabled=!allowed;if(mode)iconButton("confirm","confirm","");else if(C.catalog[t?.type]?.product)iconButton("confirm","production","Produzir ($20)");else if(C.isHome(t?.type)){iconButton("confirm","upgrade","Melhorar");$("confirm").disabled=!C.canUpgrade(city,x,z);}else iconButton("confirm","confirm","Fechar");$("selection").textContent=mode==="remove"?"Remover construção":mode?C.catalog[mode].name+" • $"+C.catalog[mode].cost:t?C.catalog[t.type].name+(C.catalog[t.type].product?" • fila "+city.queue.filter(j=>j.x===x&&j.z===z).length:""):"";if(mode&&C.catalog[mode]?.pollution){const c=C.catalog[mode],n=Object.values(city.tiles).filter(h=>C.isHome(h.type)&&Math.hypot(h.x-x,h.z-z)<c.pollution).length;$("selection").textContent+=" • "+n+" casas afetadas";}else if(!mode&&C.isHome(t?.type)){const a=C.stats(city),k=C.key(x,z);$("selection").textContent+=" • água "+(a.water.served[k]?"✓":"!")+" • energia "+(a.power.served[k]?"✓":"!")+" • valor "+a.landValue[k]+" • poluição "+a.pollution[k];}if(mode){$("placementInfo").textContent=$("selection").textContent;$("placementInfo").classList.remove("hidden");positionPlacement();}record("select",{x,z,mode,allowed});}
+ function choose(x,z){if(!started||!C.valid(x,z,city)||workspace.kind==="services")return;if(mode==="road"){roadPreview({x,z},{x,z});return;}const t=C.at(city,x,z);if(!mode){if(t)inspectTile(t);else if(city.town.construction?.plots?.[C.key(x,z)]){const p=city.town.construction.plots[C.key(x,z)];notify(C.catalog[p.type].name+" · "+p.status);$("weatherPanel").classList.remove("hidden");renderWeather();}return;}selected={x,z};const allowed=mode==="remove"?!!t:mode?C.canBuild(city,mode,x,z):!!t;ghost.position.set(x,.03,z);ghost.material.diffuseColor=B.Color3.FromHexString(allowed?"#79CB80":"#D55B43");ghost.isVisible=!!mode||!!t;if(mode&&mode!=="remove")makePreview(mode,x,z,allowed);showRotate(!!mode&&mode!=="road"&&mode!=="remove");document.body.classList.toggle("placing",!!mode);if(mode&&mode!=="remove"&&workspace.kind!=="placement")setWorkspace("placement",workspace.index);$("action").classList.toggle("hidden",!mode&&!t);$("confirm").disabled=!allowed;if(mode)iconButton("confirm","confirm","");else if(C.catalog[t?.type]?.product)iconButton("confirm","production","Produzir ($20)");else if(C.isHome(t?.type)){iconButton("confirm","upgrade","Melhorar");$("confirm").disabled=!C.canUpgrade(city,x,z);}else iconButton("confirm","confirm","Fechar");$("selection").textContent=mode==="remove"?"Remover construção":mode?C.catalog[mode].name+" • $"+C.catalog[mode].cost:t?C.catalog[t.type].name+(C.catalog[t.type].product?" • fila "+city.queue.filter(j=>j.x===x&&j.z===z).length:""):"";if(mode&&C.catalog[mode]?.pollution){const c=C.catalog[mode],n=Object.values(city.tiles).filter(h=>C.isHome(h.type)&&Math.hypot(h.x-x,h.z-z)<c.pollution).length;$("selection").textContent+=" • "+n+" casas afetadas";}else if(!mode&&C.isHome(t?.type)){const a=C.stats(city),k=C.key(x,z);$("selection").textContent+=" • água "+(a.water.served[k]?"✓":"!")+" • energia "+(a.power.served[k]?"✓":"!")+" • valor "+a.landValue[k]+" • poluição "+a.pollution[k];}if(mode){$("placementInfo").textContent=$("selection").textContent;$("placementInfo").classList.remove("hidden");positionPlacement();}record("select",{x,z,mode,allowed});}
  function showRotate(show){for(const id of ["buildingLeft","buildingRight"])$(id).classList.toggle("hidden",!show);}
  function rotateBuilding(turn){
  if(mode&&mode!=="road"&&mode!=="remove"&&selected&&preview){const initial=(Math.round(preview.rotation.y/(Math.PI/2))%4+4)%4;placementRotation=(initial+turn+4)%4;preview.rotation.y=placementRotation*Math.PI/2;record("preview-rotation",{type:mode,rotation:placementRotation});return;}
@@ -1052,9 +1051,9 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  // Independent camera controller: one-finger pan, two-finger centroid/pinch/twist, road drag or explicit navigation.
  const fingers=new Map();let multi=false,roadDrag=false,velocity={x:0,z:0},lastGesture=0;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
- function clampCamera(){cam.target.x=clamp(cam.target.x,-.5,31.5);cam.target.z=clamp(cam.target.z,-.5,31.5);cam.radius=clamp(cam.radius,4.5,65);}
+ function clampCamera(){const edge=C.territorySize(city)-.5;cam.target.x=clamp(cam.target.x,-.5,edge);cam.target.z=clamp(cam.target.z,-.5,edge);cam.radius=clamp(cam.radius,4.5,65);}
  function pan(dx,dy){const scale=2*cam.radius*Math.tan(cam.fov/2)/Math.max(1,canvas.clientHeight);const ca=Math.cos(cam.alpha),sa=Math.sin(cam.alpha);const x=dx*sa*scale-dy*ca*scale/Math.max(.25,Math.cos(cam.beta));const z=-dx*ca*scale-dy*sa*scale/Math.max(.25,Math.cos(cam.beta));cam.target.x+=x;cam.target.z+=z;clampCamera();velocity={x,z};lastGesture=performance.now();}
- function pickCell(e){const r=canvas.getBoundingClientRect(),p=scene.pick(e.clientX-r.left,e.clientY-r.top,m=>m===ground);if(!p.hit)return null;const x=Math.round(p.pickedPoint.x),z=Math.round(p.pickedPoint.z);return C.valid(x,z)?{x,z}:null;}
+ function pickCell(e){const r=canvas.getBoundingClientRect(),p=scene.pick(e.clientX-r.left,e.clientY-r.top,m=>m===ground);if(!p.hit)return null;const x=Math.round(p.pickedPoint.x),z=Math.round(p.pickedPoint.z);return C.valid(x,z,city)?{x,z}:null;}
  const pair=()=>{const [a,b]=[...fingers.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(b.x-a.x,b.y-a.y)),a:Math.atan2(b.y-a.y,b.x-a.x)};};
  canvas.addEventListener("pointerdown",e=>{if(!started||fingers.size>=2)return;canvas.setPointerCapture(e.pointerId);fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,sx:e.clientX,sy:e.clientY,moved:false});velocity={x:0,z:0};if(fingers.size===2){multi=true;roadDrag=false;return;}multi=false;roadDrag=mode==="road"&&!navOnly;const cell=pickCell(e);if(mode&&mode!=="road"&&mode!=="remove"&&!navOnly&&cell){fingers.get(e.pointerId).place=true;fingers.get(e.pointerId).cell=cell;choose(cell.x,cell.z);}if(roadDrag&&cell){fingers.get(e.pointerId).cell=cell;roadPreview(cell,cell);}});
  canvas.addEventListener("pointermove",e=>{const f=fingers.get(e.pointerId);if(!f)return;const old=fingers.size===2?pair():null,dx=e.clientX-f.x,dy=e.clientY-f.y;f.x=e.clientX;f.y=e.clientY;if(Math.hypot(f.x-f.sx,f.y-f.sy)>6)f.moved=true;if(old){const next=pair();cam.radius=clamp(cam.radius*old.d/next.d,4.5,65);let angle=next.a-old.a;angle=Math.atan2(Math.sin(angle),Math.cos(angle));cam.alpha-=angle;pan(next.x-old.x,next.y-old.y);return;}if(multi)return;if(f.place){const cell=pickCell(e);if(cell&&(cell.x!==f.cell.x||cell.z!==f.cell.z)){f.cell=cell;choose(cell.x,cell.z);}return;}if(roadDrag&&f.cell){const cell=pickCell(e);if(cell&&(!roadEnd||cell.x!==roadEnd.x||cell.z!==roadEnd.z))roadPreview(f.cell,cell);}else if(f.moved)pan(dx,dy);});
@@ -1423,6 +1422,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    finally{fastForward=false;worldLast=performance.now();if(started){rebuild();updateWeather();refresh();save();notify(stopAdvance?"Avanço interrompido":"Calendário atualizado");}$("advancePanel").classList.add("hidden");}
  }
  $("batchUpgrade").onclick=()=>{if(fastForward)return;const category=$("batchCategory").value,level=Number($("batchLevel").value);const result=C.upgradeBatch(city,category,level);for(const key of result.upgraded){reviseProgress("upgrade",10);record("batch-upgrade",{key,category,level});}if(result.upgraded.length){rebuild();refresh();save();}notify(result.upgraded.length+" melhorias · "+result.skipped+" sem requisitos");renderWeather();};
+ $("expandTerritory").onclick=()=>{if(fastForward)return;if(F.expandTerritory(city,C)){record("territory-expansion",{size:C.territorySize(city)});rebuild();refresh();save();notify("Território ampliado");renderWeather();}else notify("Requisitos de expansão insuficientes");};
  $("zonePlan").onclick=()=>{const enabled=!zoneOverlay.isEnabled();if(enabled)drawZonePlan();zoneOverlay.setEnabled(enabled);$("zonePlan").textContent=enabled?"Ocultar setores":"Mostrar setores";$("weatherPanel").classList.add("hidden");};
  $("autoBuild").onchange=()=>{city.town.construction.auto=$("autoBuild").checked;save();};
  $("stagedBuild").onchange=()=>{city.town.construction.manual=$("stagedBuild").checked;save();};
@@ -1499,7 +1499,8 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    if(!$("cityAdmin").classList.contains("hidden"))renderAdmin();
  }
  const zoneOverlay=B.MeshBuilder.CreateGround("urban zoning overlay",{width:32,height:32},scene);zoneOverlay.position.set(15.5,.13,15.5);zoneOverlay.isPickable=false;const zoneTexture=new B.DynamicTexture("urban zoning texture",{width:512,height:512},scene,false);const zoneMat=new B.StandardMaterial("urban zoning material",scene);zoneMat.diffuseTexture=zoneTexture;zoneMat.emissiveTexture=zoneTexture;zoneMat.disableLighting=true;zoneMat.alpha=.45;zoneMat.specularColor=B.Color3.Black();zoneOverlay.material=zoneMat;zoneOverlay.setEnabled(false);
- function drawZonePlan(){const ctx=zoneTexture.getContext(),colors={residential:"#60A65D",commerce:"#D9A63D",civic:"#B0A6E8",industry:"#9C6545",energy:"#E0D441",water:"#479ED1",sanitation:"#5F9A9A",waste:"#777777",food:"#8DA84D"};for(let z=0;z<C.N;z++)for(let x=0;x<C.N;x++){ctx.fillStyle=colors[F.districtAt(C,x,z)];ctx.fillRect(x*16,(C.N-1-z)*16,16,16);}zoneTexture.update();}
+ function syncTerritory(){const size=C.territorySize(city);if(size===renderedTerritory)return;renderedTerritory=size;const factor=size/32,mid=(size-1)/2;ground.scaling.x=ground.scaling.z=factor;ground.position.x=ground.position.z=mid;zoneOverlay.scaling.x=zoneOverlay.scaling.z=factor;zoneOverlay.position.x=zoneOverlay.position.z=mid;snowGround.scaling.x=snowGround.scaling.z=factor;snowGround.position.x=snowGround.position.z=mid;const enabled=buildGrid.isEnabled();buildGrid.dispose();buildGrid=createBuildGrid(size);buildGrid.setEnabled(enabled);if(zoneOverlay.isEnabled())drawZonePlan();clampCamera();}
+ function drawZonePlan(){const ctx=zoneTexture.getContext(),size=C.territorySize(city),unit=512/size,colors={residential:"#60A65D",commerce:"#D9A63D",civic:"#B0A6E8",industry:"#9C6545",energy:"#E0D441",water:"#479ED1",sanitation:"#5F9A9A",waste:"#777777",food:"#8DA84D"};ctx.clearRect(0,0,512,512);for(let z=0;z<size;z++)for(let x=0;x<size;x++){const use=F.landUse(C,x,z);ctx.fillStyle=use==="avenue"?"#EED6A0":use==="street"?"#795B3E":use==="reserve"?"#556D42":use==="plaza"?"#91D369":colors[F.districtAt(C,x,z)];ctx.fillRect(x*unit,(size-1-z)*unit,unit+.3,unit+.3);}zoneTexture.update();}
  function renderWeather() {
    if(!world)return;
    const date = W.calendar(world.elapsed);
@@ -1512,7 +1513,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
      const time = (conditions.slot+i)*W.SLOT-480;
      rows.push([dateLabel(W.calendar(time)),forecast.label]);
    }
-   $("weatherDetails").replaceChildren(infoRows(rows));
+   const q=F.expansionQuote(city,C);rows.push(["Território",q.size+" × "+q.size+" · "+q.size*q.size+" lotes"]);$("expandTerritory").disabled=!q.ok;$("expandTerritory").textContent=q.next?"Expandir para "+q.next+" × "+q.next+" · $ "+q.cost+" · Nível "+q.minLevel+" / "+q.minPop+" moradores":"Território máximo";$("weatherDetails").replaceChildren(infoRows(rows));
    const list=$("constructionList");list.replaceChildren();const projects=Object.entries(city.town.construction?.plots||{});for(const [key,p] of projects){const row=document.createElement("div");row.textContent=C.catalog[p.type].name+" · "+p.status+" · "+Math.floor(p.work/240*100)+"% · "+p.workers.length+" trabalhadores ";const cancel=document.createElement("button");cancel.textContent="Cancelar";cancel.onclick=()=>{if(F.cancelConstruction(city,C,key)){rebuild();save();renderWeather();}};row.append(cancel);list.append(row);}if(!projects.length)list.textContent="Nenhuma obra ativa.";const reason=document.createElement("p");reason.textContent=city.town.construction?.reason||"Aguardando planejamento";list.append(reason);
  }
  function directionName(degrees) {
@@ -1714,7 +1715,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
      if(!active)continue;
      const x=item.position.x+conditions.x*dt*.29,z=item.position.z+conditions.z*dt*.29;
      const tile=C.at(city,Math.round(x),Math.round(z));
-     if(x<-.5||x>32||z<-.5||z>32||(tile&&tile.type!=="road")){
+     if(x<-.5||x>C.territorySize(city)||z<-.5||z>C.territorySize(city)||(tile&&tile.type!=="road")){
        item.position.x=cam.target.x+(random()-.5)*21;
        item.position.z=cam.target.z+(random()-.5)*21;
        continue;
