@@ -12,7 +12,8 @@ assert.equal(T.progression(47).level,1);
 assert.equal(T.progression(48).level,2);
 assert.equal(T.progression(144).level,3);
 const people=T.residents(city,C);
-assert.equal(people.length,12);
+assert.equal(people.length,36);
+assert.equal(people.length,C.stats(city).pop);
 assert.deepEqual(T.residents(city,C),people);
 assert.ok(people.some(p=>p.age==='criança')&&people.some(p=>p.age==='idoso'));
 city.town.auto=false;
@@ -62,3 +63,6 @@ assert.ok(C.remove(migrated,4,9));
 T.workforce(migrated,C,T.residents(migrated,C),false);
 assert.equal(migrated.town.hires[fire.id],undefined);
 console.log('Stable household IDs, manual employment, access, shifts, production gating, dispatch, XP and migration OK');
+
+// Exact legacy census, five-person new households, caregiver eligibility, connected school seats and crime model.
+const familyCity=C.newCity("Escola");familyCity.cash=10000;T.initialize(familyCity,C,false,0);for(let x=3;x<=10;x++)assert.ok(C.build(familyCity,"road",x,8));for(const [type,x,z] of [["house",3,7],["house",4,7],["house",5,7],["tower",6,7],["school",7,7]])assert.ok(C.build(familyCity,type,x,z));const families=T.residents(familyCity,C);assert.equal(families.length,15);assert.equal(C.stats(familyCity).pop,15);assert.equal(new Set(families.map(p=>p.familyId)).size,3);assert.ok(families.some(p=>p.caregiver&&!p.eligible));const teachers=T.workforce(familyCity,C,families);const demo=T.demographics(families,teachers,familyCity.town.hires);assert.equal(demo.population,demo.children+demo.adults+demo.elders);assert.equal(demo.active,demo.employed+demo.unemployed);assert.ok(families.filter(p=>p.age!=="adulto"||p.caregiver).every(p=>!familyCity.town.hires[p.id]));const edu=T.education(familyCity,C,families,teachers,C.stats(familyCity));assert.ok(edu.enrolled>0&&edu.enrolled<=edu.capacity&&edu.enrolled<=edu.students);assert.ok([...edu.assignments].every(([id,key])=>families.find(p=>p.id===id).years>=6&&key==="7,7"));assert.equal(T.schoolRoutine(families.find(p=>edu.assignments.has(p.id)),"7,7",{hour:10,minute:0}),"Estudando");assert.ok(T.theftRisk(1)<T.theftRisk(0)&&T.theftRisk(1)>0);assert.ok(C.remove(familyCity,6,8));const disconnected=T.workforce(familyCity,C,families);assert.equal(T.education(familyCity,C,families,disconnected,C.stats(familyCity)).enrolled,0);assert.equal(C.stats(C.restore(JSON.stringify(familyCity))).pop,15);console.log("Census, households, caregivers, school access, enrolment and theft risk OK");

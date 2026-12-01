@@ -8,7 +8,7 @@
     tower:["Operador de água",3,3,0,24],well:["Operador de água",2,3,0,24],reservoir:["Operador de água",5,4,0,24],
     wind:["Operador de energia",3,4,0,24],coal:["Operador de energia",5,4,0,24],steam:["Operador de energia",6,4,0,24],
     drain:["Sanitarista",3,3],treatment:["Sanitarista",5,4],dump:["Coletor",3,3],sorting:["Triagem",5,3],
-    council:["Funcionário municipal",4,3],hall:["Funcionário municipal",6,4],depot:["Almoxarife",4,3]
+    council:["Funcionário municipal",4,3],hall:["Funcionário municipal",6,4],depot:["Almoxarife",4,3],school:["Professor",2,4,8,15]
   }).map(([type,[role,capacity,wage,start=8,end=18]])=>[type,{role,capacity,wage,start,end}]));
   const female=["Ada","Clara","Eva","Inês","Luzia","Rosa","Marta","Amélia"];
   const male=["Elias","Bento","José","Davi","Tomás","Rui","Mateus","Vicente"];
@@ -44,12 +44,19 @@
       const homeKey=C.key(home.x,home.z);
       const family=(home.x*29+home.z*43)%surnames.length;
       const offset=home.x*149+home.z*83;
-      // A representative household is generated from stable plot and member IDs.
-      for(let slot=0;slot<4*home.level;slot++){
-        const gender=(slot+offset)%2?"F":"M", names=gender==="F"?female:male;
-        const age=slot%4===2?"criança":slot%4===3?"idoso":"adulto";
-        results.push({id:homeKey+"/"+slot,home:homeKey,gender,age,
-          name:names[(offset+slot*3)%names.length]+" "+surnames[family],
+      // Existing lots retain the exact HUD population and stable IDs. New lots start with a five-person household.
+      const size=home.familySize===5?5:4;
+      for(let slot=0;slot<C.homePopulation(home);slot++){
+        const member=slot%size,group=Math.floor(slot/size),pattern=(offset+group)%3;
+        const gender=member===0?"M":member===1?"F":(slot+offset)%2?"F":"M",names=gender==="F"?female:male;
+        const years=size===5?[35,32,12,8,pattern===2?66:pattern===1?7:4][member]:[35,32,8,66][member];
+        const age=years<18?"criança":years>=65?"idoso":"adulto";
+        const id=homeKey+"/"+slot;
+        const caregiver=size===5&&pattern===0&&member===((offset+group)%2);
+        const eligible=age==="adulto"&&(!caregiver||!!city.town?.hires[id]);
+        results.push({id,home:homeKey,familyId:homeKey+"#"+group,gender,age,years,eligible,caregiver:caregiver&&!eligible,
+          relation:member<2?"responsável":age==="idoso"?"avô/avó":"filho/filha",
+          name:names[(offset+slot*3)%names.length]+" "+surnames[(family+group)%surnames.length],
           variant:(offset+slot*3)%19});
       }
     }
@@ -136,10 +143,10 @@
     const accessible=(person,key)=>membership.get(person.home)?.some(group=>membership.get(key)?.includes(group));
     for(const [id,site] of Object.entries(city.town.hires)){
       const person=byId.get(id), target=sites.get(site);
-      if(person?.age==="adulto"&&target&&target.staff.length<target.capacity&&accessible(person,site))target.staff.push(person);
+      if(person?.eligible&&target&&target.staff.length<target.capacity&&accessible(person,site))target.staff.push(person);
       else delete city.town.hires[id];
     }
-    for(const person of people)if(person.age==="adulto"&&!city.town.hires[person.id])open.push(person);
+    for(const person of people)if(person.eligible&&!city.town.hires[person.id])open.push(person);
     function hire(key) {
       const site=sites.get(key);
       if(!site||site.staff.length>=site.capacity)return null;
@@ -159,6 +166,36 @@
     return {sites,hire};
   }
 
+  function education(city,C,people,staff,stats) {
+    const students=people.filter(p=>p.years>=6&&p.years<18);
+    const schools=[...staff.sites].filter(([,site])=>site.tile.type==="school").map(([key,site])=>({key,capacity:stats.water.served[key]?Math.min(C.catalog.school.seats,site.staff.length*12):0,enrolled:0}));
+    const assignments=new Map(),cache=new Map();
+    for(const student of students){
+      const options=[];
+      for(const school of schools){
+        if(school.enrolled>=school.capacity)continue;
+        const k=student.home+"|"+school.key;
+        if(!cache.has(k))cache.set(k,route(city,C,student.home,school.key).length);
+        const distance=cache.get(k);
+        if(distance)options.push({school,distance});
+      }
+      options.sort((a,b)=>a.distance-b.distance||a.school.key.localeCompare(b.school.key));
+      if(options.length){const school=options[0].school;assignments.set(student.id,school.key);school.enrolled++;}
+    }
+    return {students:students.length,assignments,schools,capacity:schools.reduce((n,a)=>n+a.capacity,0),enrolled:assignments.size,coverage:students.length?assignments.size/students.length:0};
+  }
+  function demographics(people,staff,hires) {
+    const active=people.filter(p=>p.eligible),employed=active.filter(p=>hires[p.id]).length;
+    return {population:people.length,families:new Set(people.map(p=>p.familyId)).size,children:people.filter(p=>p.age==="criança").length,adults:people.filter(p=>p.age==="adulto").length,elders:people.filter(p=>p.age==="idoso").length,caregivers:people.filter(p=>p.caregiver).length,active:active.length,employed,unemployed:active.length-employed,vacancies:[...staff.sites.values()].reduce((n,s)=>n+s.capacity-s.staff.length,0)};
+  }
+  function theftRisk(coverage) {return Math.round(31*(1-.30*Math.max(0,Math.min(1,coverage||0))));}
+  function schoolRoutine(person,assignment,date) {
+    const h=date.hour+date.minute/60;
+    if(assignment&&h>=7&&h<8)return "A caminho da escola";
+    if(assignment&&h>=8&&h<15)return "Estudando";
+    if(assignment&&h>=15&&h<15.5)return "Retornando";
+    return null;
+  }
   function routine(person,site,date) {
     const hour=date.hour+date.minute/60, stagger=(person.variant%5)*.11;
     const leisure=person.age==="criança"?hour>=15&&hour<19:hour>=16+stagger&&hour<21;
@@ -204,7 +241,10 @@
       town.nextCheck=elapsed+85;
       if(people.length>=4&&town.events.filter(e=>!resolved.has(e.status)).length<2){
         const roll=((Math.imul(window+1,2654435761)^(city.world?.seed||1))>>>0)%100;
-        const type=roll<(fireRisk?28:12)?"fire":roll<43?"theft":roll<64?"illness":null;
+        const fireChance=fireRisk?28:12;
+        const educationCoverage=city.town.educationCoverage??0;
+        const theftEnd=fireChance+theftRisk(educationCoverage);
+        const type=roll<fireChance?"fire":roll<theftEnd?"theft":roll<Math.min(100,theftEnd+21)?"illness":null;
         const eligible=Object.values(city.tiles).filter(tile=>type==="theft"?C.catalog[tile.type].income:tile.type==="house"||type==="fire"&&C.catalog[tile.type].product);
         if(type&&eligible.length){
           const point=eligible[roll%eligible.length], key=C.key(point.x,point.z);
@@ -254,7 +294,7 @@
     if(town.events.length>30)town.events=town.events.filter(e=>!resolved.has(e.status)).concat(town.events.filter(e=>resolved.has(e.status)).slice(-25));
   }
 
-  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,activity,eventTick};
+  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
   if(typeof module!=="undefined")module.exports=api;
   else root.LivingTown=api;
 })(globalThis);

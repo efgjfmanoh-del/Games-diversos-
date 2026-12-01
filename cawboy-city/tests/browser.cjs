@@ -2,10 +2,10 @@ const {chromium}=require('playwright'),fs=require('node:fs'),http=require('node:
 const service=id=>p.locator('#catTabs [data-category="'+id+'"]');
 const category=async id=>{
   const index=Number(await p.locator('#catTabs [data-category="'+id+'"]').getAttribute('data-index'));
-  for(let n=0;n<13;n++){
+  for(let n=0;n<14;n++){
     const current=Number(await p.locator('#catTabs .active').getAttribute('data-index'));
     if(current===index)return;
-    await p.locator((index-current+13)%13<=6?'#catNext':'#catPrev').click();
+    await p.locator((index-current+14)%14<=7?'#catNext':'#catPrev').click();
   }
   A.fail('Unreachable category '+id);
 };
@@ -55,7 +55,7 @@ await p.screenshot({path:'incident-on-map.png'});
 await p.evaluate(()=>{const t=window.__cityTest;t.state().town.events.find(e=>e.id===932).status='done';});
 
 await shortcut('services').click();A.ok(await p.locator('#catTabs').isVisible());
-A.equal(await p.locator('#catTabs button:visible').count(),8);
+A.equal(await p.locator('#catTabs button:visible').count(),9);
 A.ok(await shortcut('services').isVisible());
 A.ok(await p.locator('#catTabs [data-category=sewage]').getByText('Nível 4').isVisible());
 A.equal(await p.locator('#serviceCenter').count(),0);
@@ -70,14 +70,14 @@ await p.mouse.down();
 await p.mouse.move(strip.x+20,strip.y+strip.height/2,{steps:6});
 await p.mouse.up();
 A.ok(await p.locator('#catTabs').evaluate(e=>e.scrollLeft)>0);
-await service('power').click();A.equal(await p.locator('#catItems [data-type]').count(),3);A.ok(await p.locator('#catItems [data-type=wind]').isEnabled());A.ok(await p.locator('#catItems [data-type=coal]').isEnabled());A.ok(await p.locator('#catItems [data-type=steam]').isDisabled());await category('power');A.ok(await p.evaluate(()=>window.__cityTest.waterSegments())>0);await p.screenshot({path:'power.png'});await p.locator('#catClose').click();await shortcut('industry').click();A.equal(await p.locator('#catItems [data-type]').count(),2);await p.screenshot({path:'pollution.png'});await p.reload();await p.locator('#start').click();A.equal(await p.evaluate(()=>window.__cityTest.stats().pop),24);await shortcut('roads').click();const atlas=await p.evaluate(()=>JSON.parse(document.getElementById('renderedCatalogue').textContent));A.ok(atlas['house-tier2']&&atlas['house-tier3']);A.equal(new Set([atlas.house,atlas['house-tier2'],atlas['house-tier3']]).size,3);await p.waitForFunction(()=>window.__cityTest.artState().guide);const art=await p.evaluate(()=>window.__cityTest.artState());A.equal(art.categoryIcons,13);A.ok(art.icons>=25);A.equal(art.icons,art.rasterIcons);A.equal(await p.locator('svg.wicon, #serviceMenu').count(),0);A.ok(await p.locator('#guidePortrait').isVisible());
+await service('power').click();A.equal(await p.locator('#catItems [data-type]').count(),3);A.ok(await p.locator('#catItems [data-type=wind]').isEnabled());A.ok(await p.locator('#catItems [data-type=coal]').isEnabled());A.ok(await p.locator('#catItems [data-type=steam]').isDisabled());await category('power');A.ok(await p.evaluate(()=>window.__cityTest.waterSegments())>0);await p.screenshot({path:'power.png'});await p.locator('#catClose').click();await shortcut('industry').click();A.equal(await p.locator('#catItems [data-type]').count(),2);await p.screenshot({path:'pollution.png'});await p.reload();await p.locator('#start').click();A.equal(await p.evaluate(()=>window.__cityTest.stats().pop),10);await shortcut('roads').click();const atlas=await p.evaluate(()=>JSON.parse(document.getElementById('renderedCatalogue').textContent));A.ok(atlas['house-tier2']&&atlas['house-tier3']);A.equal(new Set([atlas.house,atlas['house-tier2'],atlas['house-tier3']]).size,3);await p.waitForFunction(()=>window.__cityTest.artState().guide);const art=await p.evaluate(()=>window.__cityTest.artState());A.equal(art.categoryIcons,14);A.ok(art.icons>=25);A.equal(art.icons,art.rasterIcons);A.equal(await p.locator('svg.wicon, #serviceMenu').count(),0);A.ok(await p.locator('#guidePortrait').isVisible());
 await p.locator('#guideToggle').click();
 A.ok(await p.locator('#guidePortrait').isHidden());
 await p.locator('#guideToggle').click();await category('sewage');A.ok(await p.locator('[data-type=drain]').isDisabled());await p.screenshot({path:'catalog-sewage.png'});await category('water');A.ok(await p.locator('[data-type=well]').isEnabled());await p.waitForFunction(()=>[...document.querySelectorAll('#catItems .building-thumb')].length===3&&[...document.querySelectorAll('#catItems .building-thumb')].every(i=>i.naturalWidth===320&&i.naturalHeight===240));await p.screenshot({path:'catalog-water.png'});await category('government');await p.screenshot({path:'catalog-government.png'});await category('water');const top=await p.locator('.cathead').boundingBox(),bottom=await p.locator('#catItems').boundingBox();A.ok(top.y<bottom.y&&bottom.y>300);await p.locator('[data-type=well]').click();const citySnapshot=()=>p.evaluate(()=>{
   const {world,career,town,ticks,cash,...simulation}=window.__cityTest.state();
   return simulation;
 });
-const savedBefore=await citySnapshot();await p.evaluate(()=>window.__cityTest.choose(15,16));A.ok(await p.locator('#confirm').isDisabled());A.ok(await p.evaluate(()=>window.__cityTest.previewState().meshes>0));await p.evaluate(()=>window.__cityTest.choose(17,16));A.ok(await p.locator('#confirm').isEnabled());A.ok(await p.evaluate(()=>window.__cityTest.previewState().grey>0));await p.screenshot({path:'placement.png'});await p.locator('#cancel').click();A.deepEqual(await citySnapshot(),savedBefore);A.equal(await p.evaluate(()=>window.__cityTest.previewState().exists),false);await p.locator('#catClose').click();A.equal(await p.evaluate(()=>window.__cityTest.previewState().grey),0);await p.setViewportSize({width:834,height:375});await shortcut('services').click();await service('water').click();A.equal(await p.locator('#catItems [data-type]').count(),3);await p.locator('#catClose').click();await shortcut('roads').click();for(const id of ['roads','homes','commerce','industry','water','power','sewage','waste','fire','security','health','government','amenity']){
+const savedBefore=await citySnapshot();await p.evaluate(()=>window.__cityTest.choose(15,16));A.ok(await p.locator('#confirm').isDisabled());A.ok(await p.evaluate(()=>window.__cityTest.previewState().meshes>0));await p.evaluate(()=>window.__cityTest.choose(17,16));A.ok(await p.locator('#confirm').isEnabled());A.ok(await p.evaluate(()=>window.__cityTest.previewState().grey>0));await p.screenshot({path:'placement.png'});await p.locator('#cancel').click();A.deepEqual(await citySnapshot(),savedBefore);A.equal(await p.evaluate(()=>window.__cityTest.previewState().exists),false);await p.locator('#catClose').click();A.equal(await p.evaluate(()=>window.__cityTest.previewState().grey),0);await p.setViewportSize({width:834,height:375});await shortcut('services').click();await service('water').click();A.equal(await p.locator('#catItems [data-type]').count(),3);await p.locator('#catClose').click();await shortcut('roads').click();for(const id of ['roads','homes','commerce','industry','water','power','sewage','waste','fire','security','health','government','amenity','education']){
     await category(id);
     A.ok(await p.locator('#catItems [data-type]').count()>0);
     await p.screenshot({path:'mode-'+id+'.png'});
@@ -112,13 +112,15 @@ await p.locator('#start').click();
 A.ok(await p.evaluate(()=>window.__cityTest.worldState().elapsed)>=elapsedBefore);
 await p.locator('#cityName').click();
 A.ok(await p.locator('#cityAdmin').isVisible());
-A.ok(await p.locator('#adminContent').getByText('24',{exact:true}).isVisible());
+A.ok(await p.locator('#adminContent').getByText('10',{exact:true}).isVisible());
 for(const tab of await p.locator('#adminTabs button').all()){
   await tab.click();
   A.ok(await p.locator('#adminContent dl dt').count()>0);
 }
 await p.screenshot({path:'city-career.png'});
 await p.locator('#adminClose').click();
+A.equal(await p.evaluate(()=>window.__cityTest.demographics().population),10);
+await shortcut('services').click();await service('education').click();A.ok(await p.locator('[data-type=school]').isVisible());await p.screenshot({path:'education-catalogue.png'});await p.locator('#catClose').click();
 await p.locator('#worldHud').click();
 A.ok(await p.locator('#weatherPanel').isVisible());
 await p.screenshot({path:'weather-station.png'});
