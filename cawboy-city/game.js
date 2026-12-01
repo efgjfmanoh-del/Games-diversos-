@@ -478,8 +478,12 @@
 
  function syncAgents() {
    if(!workforce)return;
-   const prioritized=[...residents].sort((a,b)=>Number(!!city.town.hires[b.id])-Number(!!city.town.hires[a.id]));
-   const visible=prioritized.filter(p=>C.adjacentRoad(city,city.tiles[p.home].x,city.tiles[p.home].z)).slice(0,24);
+   const connected=residents.filter(p=>{const home=city.tiles[p.home];return home&&C.adjacentRoad(city,home.x,home.z);});
+   // Round-robin across households so the visual budget does not consist only of workers.
+   const families=new Map();for(const person of connected){if(!families.has(person.home))families.set(person.home,[]);families.get(person.home).push(person);}
+   const spread=[];for(let slot=0;slot<12;slot++)for(const family of families.values())if(family[slot])spread.push(family[slot]);
+   const workers=spread.filter(p=>city.town.hires[p.id]),others=spread.filter(p=>!city.town.hires[p.id]);
+   const visible=[...workers.slice(0,16),...others.slice(0,8),...workers.slice(16),...others.slice(8)].slice(0,24);
    const ids=new Set(visible.map(person=>person.id));
    for(let index=agents.length-1;index>=0;index--){
      const agent=agents[index];
@@ -498,13 +502,13 @@
  function updateDestinations() {
    if(!world||!workforce)return;
    const day=W.calendar(world.elapsed);
-   const park=Object.values(city.tiles).find(tile=>C.catalog[tile.type].service==="amenity");
+   const parks=Object.values(city.tiles).filter(tile=>C.catalog[tile.type].service==="amenity").map(tile=>C.key(tile.x,tile.z));
    for(const agent of agents){
      const {person}=agent, workplace=city.town.hires[person.id], site=workforce.sites.get(workplace);
      const incident=city.town.events.find(event=>event.team===person.id&&["travel","work"].includes(event.status));
      const state=incident?"Em emergência":F.routine(person,site,day);
      const duty=incident||state==="A caminho"||state==="Trabalhando"||state==="Em pausa";
-     const goal=incident?incident.key:duty?workplace:state==="Em lazer"&&park?C.key(park.x,park.z):person.home;
+     const goal=incident?incident.key:duty?workplace:state==="Em lazer"?"leisure":person.home;
      const type=site?.tile.type;
      const role=C.catalog[type]?.service||C.categories.find(cat=>cat.types.includes(type))?.id;
      const cloth=duty?(uniformsByRole[type]||uniformsByRole[role]||agent.cloth):agent.cloth;
@@ -512,8 +516,18 @@
      for(const arm of agent.arms)arm.material=cloth;
      if(agent.skirt)agent.skirt.material=cloth;
      agent.badge.setEnabled(!!duty&&["security","fire","health"].includes(role));
-     agent.state=state;
-     if(agent.goal===goal&&!routesDirty)continue;
+     const changed=agent.state!==state;agent.state=state;
+     if(state==="Em lazer"){
+       if(!changed&&!routesDirty&&(agent.path.length||world.elapsed<(agent.nextStroll??0)))continue;
+       agent.goal="leisure";agent.strollSequence=(agent.strollSequence??0)+1;
+       const origin=C.key(agent.x,agent.z);
+       agent.path=F.leisurePath(city,C,origin,person.variant,agent.strollSequence,parks);
+       agent.nextStroll=world.elapsed+(agent.path.length?1+(person.variant%3)*.3:5);
+       if(agent.path.length<2){agent.state="Em casa";agent.goal=null;agent.path=F.route(city,C,origin,person.home,{startOnRoad:true});}
+       else record("npc-leisure-route",{id:person.id,from:origin,steps:agent.path.length});
+       continue;
+     }
+     if(agent.goal===goal&&!routesDirty&&!changed)continue;
      agent.goal=goal;
      const origin=C.key(agent.x,agent.z);
      // Routes originate at the occupied viary cell. The actor walks each edge.
@@ -527,6 +541,7 @@
      const next=agent.path[0];
      if(!next){
        agent.p.setEnabled(agent.state!=="Dormindo"&&agent.state!=="Em casa");
+       if(agent.state==="Em lazer"&&world.elapsed>=(agent.nextStroll??0))routesDirty=true;
        const work=agent.state==="Trabalhando"||agent.state==="Em emergência";
        for(const [i,arm] of agent.arms.entries())arm.rotation.x=work?.64*Math.sin(performance.now()/185+i):0;
        for(const leg of agent.legs)leg.rotation.x=0;
@@ -848,7 +863,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  function openService(n){const i=C.categories.findIndex(c=>c.layer===n);openCategory(i<0?categoryById("power"):i,true);}
  $("water").onclick=()=>openService("water");$("services").onclick=()=>openService("power");
  $("settings").onclick=()=>{$("bulletin").classList.add("hidden");$("menu").classList.toggle("hidden");};$("save").onclick=()=>{if(save())notify("Cidade salva");};$("night").onclick=()=>{manualNight=manualNight===null?true:manualNight?false:null;if(world)updateWeather();notify(manualNight===null?"Iluminação pelo calendário":manualNight?"Prévia noturna":"Prévia diurna");};
- $("diagnostics").onclick=()=>{const report=JSON.stringify({version:"0.1.16",city:city.name,counts:Object.keys(city.tiles).length,fps:engine.getFps(),frameMs:frames,events:logs},null,2);if(window.EFGDiagnostics){window.EFGDiagnostics.exportReport(report);return;}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([report],{type:"application/json"}));a.download="cawboy-diagnostics.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+ $("diagnostics").onclick=()=>{const report=JSON.stringify({version:"0.1.17",city:city.name,counts:Object.keys(city.tiles).length,fps:engine.getFps(),frameMs:frames,events:logs},null,2);if(window.EFGDiagnostics){window.EFGDiagnostics.exportReport(report);return;}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([report],{type:"application/json"}));a.download="cawboy-diagnostics.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
  for(const [id,fn] of [["checkUpdate","check"],["getUpdate","download"],["installUpdate","install"]])$(id).onclick=()=>{if(window.EFGUpdate)window.EFGUpdate[fn]();else notify("Disponível no aplicativo Android");};
  // Independent camera controller: one-finger pan, two-finger centroid/pinch/twist, road drag or explicit navigation.
  const fingers=new Map();let multi=false,roadDrag=false,velocity={x:0,z:0},lastGesture=0;
@@ -1118,7 +1133,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    const active=city.town.events.filter(event=>!["done","closed"].includes(event.status)).length;
    $("occurrences").dataset.count=active||"";
    if(!$("occurrencePanel").classList.contains("hidden"))refreshEvents();
-   if(routesDirty||city.ticks%4===0)updateDestinations();
+   updateDestinations();
    refresh();
    if(city.ticks%5===0)save();
  }
@@ -1491,6 +1506,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  const metrics=location.hostname==="127.0.0.1"?new B.SceneInstrumentation(scene):null;
  if(metrics)window.__cityTest={selectionKey:()=>inspectionKey,rebuildScene:rebuild,worldState:()=>({elapsed:world.elapsed,weather:conditions,sun:sun.intensity,rain:rainPool.filter(m=>m.isEnabled()).length}),
  inspectWorld:(elapsed)=>{world.elapsed=elapsed;updateWeather();},
+ refreshNpcRoutes:()=>{routesDirty=true;updateDestinations();},npcState:()=>agents.map(a=>({id:a.person.id,state:a.state,visible:a.p.isEnabled(),x:a.p.position.x,z:a.p.position.z,path:a.path.length,home:a.person.home})),
  renderMetrics:()=>({fps:engine.getFps(),frames:frames.slice(),meshes:scene.meshes.length,activeMeshes:scene.getActiveMeshes().length,indices:scene.getActiveIndices(),drawCalls:metrics.drawCallsCounter.current,heap:performance.memory?.usedJSHeapSize??null,width:engine.getRenderWidth(),height:engine.getRenderHeight(),initialLoadMs:Math.round(firstRenderMs)}),
  catalogTypes:()=>Object.keys(C.catalog),iconGlyphs:()=>WEST_ICONS,prepareBake:(type,tier=1)=>{if(started||!C.catalog[type]||![1,2,3].includes(tier))throw Error("Invalid bake request");if(window.__bakeModel){clearNode(window.__bakeModel);window.__bakeModel=null;}mills.length=0;smokes.length=0;windProps.length=0;for(const m of scene.meshes)m.setEnabled(false);scene.fogEnabled=false;scene.clearColor=new B.Color4(.91,.83,.68,1);const p=model({type,x:15,z:15,level:tier});window.__bakeModel=p;box("catalogue display base",1.12,.065,1.12,0,-.04,0,M.green,p,false);p.computeWorldMatrix(true);for(const m of p.getChildMeshes())m.computeWorldMatrix(true);const bounds=p.getHierarchyBoundingVectors(true),center=bounds.min.add(bounds.max).scale(.5),ext=bounds.max.subtract(bounds.min);cam.lowerRadiusLimit=.2;cam.alpha=Math.PI/4;cam.beta=1.04;cam.target.copyFrom(center);cam.radius=Math.max(ext.x,ext.y,ext.z)*2.5;cam.fov=.73;sun.position.set(13,20,22);sun.direction.set(.2,-1,-.5);window.__bakeFrame=scene.getFrameId();return {meshes:p.getChildMeshes().length};},bakeReady:()=>!!window.__bakeModel&&scene.getFrameId()>window.__bakeFrame+2&&window.__bakeModel.getChildMeshes().every(m=>m.isReady(true)),choose,confirm,selectMode,roadPreview,state:()=>city,stats:()=>C.stats(city),fps:()=>engine.getFps(),cameraRadius:()=>cam.radius,cameraState:()=>({x:cam.target.x,z:cam.target.z,alpha:cam.alpha,radius:cam.radius}),renderSize:()=>({width:engine.getRenderWidth(),height:engine.getRenderHeight()}),terrainSampling:()=>({u:soil.wrapU,v:soil.wrapV,outerU:outerTex.wrapU,outerV:outerTex.wrapV,repeat:B.Texture.WRAP_ADDRESSMODE,outerScale:outerUVScale*soil.uScale,sharedMaterial:outskirts.material===ground.material,sharedTexture:outskirts.material.diffuseTexture===soil,textureReady:soil.isReady(),outerVisible:outskirts.isEnabled()&&outskirts.isVisible&&outskirts.material.isReady(outskirts),outerSize}),waterSegments:()=>network.length,setLayer,artState:()=>({guide:!!$("guidePortrait").naturalWidth,icons:document.querySelectorAll(".wicon[data-icon]").length,rasterIcons:document.querySelectorAll("img.wicon").length,categoryIcons:$("catTabs").querySelectorAll(".wicon").length}),previewState:()=>({exists:!!preview,meshes:preview?preview.getChildMeshes().length:0,grey:greyOriginals.size,area:!!previewArea,selected,mode}),wideView:()=>{cam.target.set(15.5,0,15.5);cam.radius=65;},outerRay:(x,z)=>new B.Ray(new B.Vector3(x,100,z),new B.Vector3(0,-1,0),200).intersectsMesh(outskirts).hit};
 })();

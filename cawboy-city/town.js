@@ -101,6 +101,29 @@
     return [];
   }
 
+  // Find a real connected leisure destination; a stroll never traverses a building or jumps components.
+  function leisurePath(city,C,origin,variant,sequence,parks=[]) {
+    const start=city.tiles[origin];
+    if(start?.type!=="road")return [];
+    for(const key of parks){
+      const path=route(city,C,origin,key,{startOnRoad:true});
+      if(path.length>1&&path.length<=12)return path;
+    }
+    const todo=[{key:origin,path:[start]}],seen=new Set([origin]),choices=[];
+    for(const entry of todo){
+      if(entry.path.length>1)choices.push(entry.path);
+      if(entry.path.length>=7)continue;
+      const last=entry.path[entry.path.length-1];
+      for(const [x,z] of C.neighbors(last.x,last.z)){
+        const key=C.key(x,z),tile=C.at(city,x,z);
+        if(seen.has(key)||tile?.type!=="road")continue;
+        seen.add(key);todo.push({key,path:[...entry.path,tile]});
+      }
+    }
+    const longer=choices.filter(path=>path.length>=3),pool=longer.length?longer:choices;
+    return pool.length?pool[((variant+sequence)%pool.length+pool.length)%pool.length]:[];
+  }
+
   function workforce(city,C,people,autofill=city.town.auto) {
     const links=roadLinks(city,C), membership=new Map(), byId=new Map(people.map(person=>[person.id,person]));
     const sites=new Map(), open=[];
@@ -138,20 +161,21 @@
 
   function routine(person,site,date) {
     const hour=date.hour+date.minute/60, stagger=(person.variant%5)*.11;
-    if(!site)return hour<6||hour>=21?"Dormindo":person.age==="criança"&&hour>=15&&hour<19?"Em lazer":"Em casa";
+    const leisure=person.age==="criança"?hour>=15&&hour<19:hour>=16+stagger&&hour<21;
+    if(!site)return hour<6||hour>=21?"Dormindo":leisure?"Em lazer":"Em casa";
     const job=site.job;
     if(job.start===0&&job.end===24){
       const shift=site.staff.findIndex(p=>p.id===person.id)%3;
       const start=shift*8;
       if(hour>=start&&hour<start+8)return "Trabalhando";
-      return hour>=start-1&&hour<start?"A caminho":"Em casa";
+      return hour>=start-1&&hour<start?"A caminho":leisure?"Em lazer":hour<6||hour>=23?"Dormindo":"Em casa";
     }
     const start=job.start+stagger;
     if(hour>=start-.8&&hour<start)return "A caminho";
     if(job.start===8&&hour>=12+stagger&&hour<13+stagger)return "Em pausa";
     if(hour>=start&&hour<job.end+stagger)return "Trabalhando";
     if(hour>=job.end+stagger&&hour<job.end+1+stagger)return "Retornando";
-    return hour<6||hour>=23?"Dormindo":"Em casa";
+    return hour<6||hour>=23?"Dormindo":leisure?"Em lazer":"Em casa";
   }
 
   function activity(city,date,staff,stats,weather) {
@@ -230,7 +254,7 @@
     if(town.events.length>30)town.events=town.events.filter(e=>!resolved.has(e.status)).concat(town.events.filter(e=>resolved.has(e.status)).slice(-25));
   }
 
-  const api={initialize,progression,jobs,causes,statuses,residents,route,workforce,routine,activity,eventTick};
+  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,activity,eventTick};
   if(typeof module!=="undefined")module.exports=api;
   else root.LivingTown=api;
 })(globalThis);

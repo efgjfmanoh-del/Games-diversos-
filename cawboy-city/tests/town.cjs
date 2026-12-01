@@ -25,6 +25,17 @@ assert.equal(fire.age,'adulto');
 assert.deepEqual(T.route(city,C,'4,9','6,7').map(t=>t.type),['road','road','road']);
 assert.equal(T.routine(lumber,staff.sites.get('6,9'),{hour:10,minute:0}),'Trabalhando');
 assert.equal(T.routine(lumber,staff.sites.get('6,9'),{hour:22,minute:0}),'Em casa');
+assert.equal(T.routine(lumber,staff.sites.get('6,9'),{hour:19,minute:25}),'Em lazer');
+assert.equal(T.routine(people.find(p=>p.age==='idoso'),null,{hour:19,minute:25}),'Em lazer');
+assert.equal(T.routine(people.find(p=>p.age==='criança'),null,{hour:22,minute:0}),'Dormindo');
+for(let sequence=0;sequence<8;sequence++){
+ const walk=T.leisurePath(city,C,'4,8',2,sequence,[]);
+ assert.ok(walk.length>=2);
+ assert.ok(walk.every(tile=>tile.type==='road'));
+ assert.ok(walk.slice(1).every((tile,i)=>Math.abs(tile.x-walk[i].x)+Math.abs(tile.z-walk[i].z)===1));
+}
+assert.deepEqual(T.leisurePath(city,C,'4,7',2,0,[]),[]);
+
 const daylight={hour:2,minute:0,index:1}, weather={humidity:.2,speed:7,rain:0};
 const operation=T.activity(city,daylight,staff,C.stats(city),weather);
 assert.equal(operation.effective['4,9'].present,1);
