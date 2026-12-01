@@ -32,6 +32,11 @@ public class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // Game gestures must not open Android's text context toolbar. Keep editing in the city-name field.
+        web.setOnLongClickListener(v -> {
+            WebView.HitTestResult hit = web.getHitTestResult();
+            return hit == null || hit.getType() != WebView.HitTestResult.EDIT_TEXT_TYPE;
+        });
         web.setWebChromeClient(new WebChromeClient());
         updater = new UpdateCenter(this);
         web.addJavascriptInterface(updater, "EFGUpdate");
