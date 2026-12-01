@@ -1,6 +1,6 @@
 {
   "name": "efg-cawboy-city",
-  "version": "0.1.25",
+  "version": "0.1.26",
   "private": true,
   "dependencies": {
     "babylonjs": "8.32.0",

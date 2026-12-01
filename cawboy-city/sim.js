@@ -13,6 +13,7 @@ globalThis.City = (function simulation(){
  funeral:{name:"Funerária",cost:260,water:1,income:2,unlock:1},
  cemetery:{name:"Cemitério",cost:180,burial:24,unlock:1}
  });
+ catalog.builders={name:"Escritório de obras",cost:240,unlock:1};categories.find(c=>c.id==="government").types.push("builders");
  catalog.store.foodImport=12;catalog.general.foodImport=10;
  categories.find(c=>c.id==="homes").types.push("cottage","manor");
  categories.find(c=>c.id==="commerce").types.push("tailor");
@@ -22,7 +23,7 @@ globalThis.City = (function simulation(){
  const residentCount=(s,t)=>s.town?.life?.homes?.[key(t.x,t.z)]?.members?.length??homePopulation(t);
  const level=s=>s.town&&globalThis.LivingTown?LivingTown.progression(s.town.xp).level:Math.max(1,Math.min(50,1+Math.floor(Object.values(s.tiles).filter(t=>isHome(t.type)).reduce((n,t)=>n+homePopulation(t),0)/24)));
  const unlocked=(s,type)=>!!catalog[type]&&level(s)>=(catalog[type].unlock||1),countType=(s,type)=>Object.values(s.tiles).filter(t=>t.type===type).length;
- const canBuild=(s,type,x,z)=>Object.hasOwn(catalog,type)&&unlocked(s,type)&&valid(x,z)&&!at(s,x,z)&&s.cash>=catalog[type].cost&&(!catalog[type].unique||countType(s,type)===0)&&(type==="road"||adjacentRoad(s,x,z));
+ const canBuild=(s,type,x,z)=>Object.hasOwn(catalog,type)&&unlocked(s,type)&&valid(x,z)&&!at(s,x,z)&&!s.town?.construction?.plots?.[key(x,z)]&&s.cash>=catalog[type].cost&&(!catalog[type].unique||countType(s,type)===0)&&(type==="road"||adjacentRoad(s,x,z));
  const key=(x,z)=>x+","+z, neighbors=(x,z)=>[[x+1,z],[x-1,z],[x,z+1],[x,z-1]], valid=(x,z)=>Number.isInteger(x)&&Number.isInteger(z)&&x>=0&&z>=0&&x<N&&z<N;
  const newCity=(name="Nova Fronteira")=>({schema:1,name,cash:3500,wood:0,tiles:{},step:0,ticks:0,queue:[]});
  const at=(s,x,z)=>s.tiles[key(x,z)], adjacentRoad=(s,x,z)=>neighbors(x,z).some(([a,b])=>at(s,a,b)?.type==="road");
@@ -30,7 +31,7 @@ globalThis.City = (function simulation(){
  const build=(s,type,x,z,rotation)=>{if(!canBuild(s,type,x,z)||(rotation!==undefined&&(!validRotation(rotation)||type==="road")))return false; s.tiles[key(x,z)]={type,x,z,level:1,...(rotation!==undefined?{rotation}:{}),...(type==="house"&&s.town?{familySize:5}:{})};s.cash-=catalog[type].cost;if(s.step===0&&type==="road")s.step=1;if(s.step===1&&isHome(type))s.step=2;if(s.step===2&&type==="tower")s.step=3;if(s.step===3&&type==="mill")s.step=4;return true;};
  // Manhattan route; existing road cells may be reused. Validate entire transaction before spending.
  const roadPath=(a,b)=>{const cells=[];if(!valid(a.x,a.z)||!valid(b.x,b.z))return cells;let x=a.x,z=a.z;cells.push({x,z});while(x!==b.x){x+=Math.sign(b.x-x);cells.push({x,z});}while(z!==b.z){z+=Math.sign(b.z-z);cells.push({x,z});}return cells;};
- const roadQuote=(s,a,b)=>{const cells=roadPath(a,b);const fresh=cells.filter(p=>!at(s,p.x,p.z));const cost=fresh.length*catalog.road.cost;return {cells,fresh,cost,ok:cells.length>0&&fresh.length>0&&cost<=s.cash&&cells.every(p=>!at(s,p.x,p.z)||at(s,p.x,p.z).type==="road")};};
+ const roadQuote=(s,a,b)=>{const cells=roadPath(a,b);const fresh=cells.filter(p=>!at(s,p.x,p.z));const cost=fresh.length*catalog.road.cost;return {cells,fresh,cost,ok:cells.length>0&&fresh.length>0&&cost<=s.cash&&cells.every(p=>!s.town?.construction?.plots?.[key(p.x,p.z)]&&(!at(s,p.x,p.z)||at(s,p.x,p.z).type==="road"))};};
  const buildRoad=(s,a,b)=>{const q=roadQuote(s,a,b);if(!q.ok)return false;for(const p of q.fresh)build(s,"road",p.x,p.z);return true;};
  const remove=(s,x,z)=>{if(!at(s,x,z))return false;delete s.tiles[key(x,z)];return true;};
  const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
@@ -66,7 +67,7 @@ globalThis.City = (function simulation(){
  if(!operation||operation.effective[key(job.x,job.z)]?.rate>0)job.left-=steps*(operation?operation.effective[key(job.x,job.z)].rate:1);
  }else job.left=-Infinity;}s.queue=s.queue.filter(j=>{if(j.left<=0&&Number.isFinite(j.left))s.wood=Math.max(s.wood,Math.min(a.storage,s.wood+(catalog[at(s,j.x,j.z)?.type]?.product||5)));return j.left>0;});};
  const produce=(s,x,z)=>{if(!catalog[at(s,x,z)?.type]?.product||s.cash<20||s.queue.filter(j=>j.x===x&&j.z===z).length>=3)return false;s.cash-=20;s.queue.push({x,z,left:8});return true;};
- const upgradeable=t=>!!t&&(isHome(t.type)||["council","hall","depot","school","fire","firecentral","sheriff","marshal","clinic","hospital","tower","well","reservoir","wind","coal","steam","drain","treatment","dump","sorting","farm","ranchfood","bakery","butcher","market","tailor","funeral","cemetery"].includes(t.type));
+ const upgradeable=t=>!!t&&(isHome(t.type)||["council","hall","depot","school","fire","firecentral","sheriff","marshal","clinic","hospital","tower","well","reservoir","wind","coal","steam","drain","treatment","dump","sorting","farm","ranchfood","bakery","butcher","market","tailor","funeral","cemetery","builders"].includes(t.type));
  const upgradeCost=t=>isHome(t?.type)?{wood:5,cash:100}:{wood:8*(t?.level||1),cash:Math.ceil((catalog[t?.type]?.cost||0)*.5)*(t?.level||1)};
  const canUpgrade=(s,x,z,a=stats(s))=>{const t=at(s,x,z);if(!upgradeable(t)||t.level>=3)return false;const cost=upgradeCost(t);if(s.wood<cost.wood||s.cash<cost.cash)return false;const k=key(x,z),c=catalog[t.type];return isHome(t.type)?!!(a.water.served[k]&&a.power.served[k]&&a.happiness[k]>=55):adjacentRoad(s,x,z)&&(!c.water||a.water.served[k])&&(!c.power||a.power.served[k]);};
  const rotateBuilding=(s,x,z,turn=1,initial=0)=>{const t=at(s,x,z);if(!t||t.type==="road"||![-1,1].includes(turn)||!validRotation(initial))return false;t.rotation=((t.rotation??initial)+turn+4)%4;return true;};
