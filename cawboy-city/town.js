@@ -1,0 +1,236 @@
+(function(root) {
+  "use strict";
+  const jobs = Object.fromEntries(Object.entries({
+    mill:["Serrador",4,3],forge:["Ferreiro",3,4],store:["Caixeiro",4,3],general:["Comerciante",4,3],
+    saloon:["Atendente",5,3,15,24],hotel:["Hoteleiro",6,3,12,24],sheriff:["Agente do xerife",4,4,0,24],
+    marshal:["Agente do xerife",8,4,0,24],fire:["Bombeiro",4,4,0,24],firecentral:["Bombeiro",8,4,0,24],
+    clinic:["Profissional de saúde",4,5,0,24],hospital:["Profissional de saúde",10,5,0,24],
+    tower:["Operador de água",3,3,0,24],well:["Operador de água",2,3,0,24],reservoir:["Operador de água",5,4,0,24],
+    wind:["Operador de energia",3,4,0,24],coal:["Operador de energia",5,4,0,24],steam:["Operador de energia",6,4,0,24],
+    drain:["Sanitarista",3,3],treatment:["Sanitarista",5,4],dump:["Coletor",3,3],sorting:["Triagem",5,3],
+    council:["Funcionário municipal",4,3],hall:["Funcionário municipal",6,4],depot:["Almoxarife",4,3]
+  }).map(([type,[role,capacity,wage,start=8,end=18]])=>[type,{role,capacity,wage,start,end}]));
+  const female=["Ada","Clara","Eva","Inês","Luzia","Rosa","Marta","Amélia"];
+  const male=["Elias","Bento","José","Davi","Tomás","Rui","Mateus","Vicente"];
+  const surnames=["Silva","Reed","Castro","Vale","Lima","Costa","Brooks","Rocha"];
+  const causes={
+    fire:{label:"Incêndio",service:"fire"},
+    theft:{label:"Furto",service:"security"},
+    illness:{label:"Mal-estar",service:"health"}
+  };
+  const statuses={waiting:"Aguardando equipe",travel:"Equipe a caminho",work:"Em atendimento",done:"Resolvida",closed:"Encerrada"};
+  const threshold=level=>24*level*(level-1);
+  const progression=xp=>{
+    const level=Math.max(1,Math.min(50,Math.floor((1+Math.sqrt(1+Math.max(0,xp)/6))/2)));
+    return {level,progress:level===50?100:Math.floor(100*(xp-threshold(level))/(threshold(level+1)-threshold(level))),
+      remaining:level===50?0:threshold(level+1)-xp};
+  };
+
+  function initialize(city,C,migrated,elapsed) {
+    if(city.town?.version!==1){
+      city.town={version:1,auto:true,hires:{},events:[],nextId:1,nextCheck:elapsed+85,paidDay:-1,
+        xp:migrated?threshold(C.level(city)):0,claims:{
+          firstRoad:migrated&&Object.values(city.tiles).some(t=>t.type==="road"),
+          firstIndustry:migrated&&Object.values(city.tiles).some(t=>C.catalog[t.type].product)
+        }};
+    }
+    if(!Number.isFinite(city.town.xp)||city.town.xp<0)city.town.xp=0;
+  }
+
+  function residents(city,C) {
+    const results=[];
+    for(const home of Object.values(city.tiles)){
+      if(home.type!=="house")continue;
+      const homeKey=C.key(home.x,home.z);
+      const family=(home.x*29+home.z*43)%surnames.length;
+      const offset=home.x*149+home.z*83;
+      // A representative household is generated from stable plot and member IDs.
+      for(let slot=0;slot<4*home.level;slot++){
+        const gender=(slot+offset)%2?"F":"M", names=gender==="F"?female:male;
+        const age=slot%4===2?"criança":slot%4===3?"idoso":"adulto";
+        results.push({id:homeKey+"/"+slot,home:homeKey,gender,age,
+          name:names[(offset+slot*3)%names.length]+" "+surnames[family],
+          variant:(offset+slot*3)%19});
+      }
+    }
+    return results;
+  }
+
+  function roadLinks(city,C) {
+    const groups=new Map();
+    let next=0;
+    for(const tile of Object.values(city.tiles)){
+      const key=C.key(tile.x,tile.z);
+      if(tile.type!=="road"||groups.has(key))continue;
+      const todo=[tile];
+      groups.set(key,next);
+      for(const cell of todo)for(const [x,z] of C.neighbors(cell.x,cell.z)){
+        const adjacent=C.at(city,x,z), id=C.key(x,z);
+        if(adjacent?.type!=="road"||groups.has(id))continue;
+        groups.set(id,next);
+        todo.push(adjacent);
+      }
+      next++;
+    }
+    return tile=>C.neighbors(tile.x,tile.z).map(([x,z])=>groups.get(C.key(x,z))).filter(n=>n!==undefined);
+  }
+
+  function route(city,C,from,to,{startOnRoad=false}={}) {
+    const a=city.tiles[from],b=city.tiles[to];
+    if(!a||!b)return [];
+    const endpoints=new Set(C.neighbors(b.x,b.z).map(([x,z])=>C.key(x,z)));
+    const todo=[], parents=new Map();
+    for(const [x,z] of startOnRoad&&a.type==="road"?[[a.x,a.z]]:C.neighbors(a.x,a.z))if(C.at(city,x,z)?.type==="road"){
+      const id=C.key(x,z);
+      todo.push([x,z,id]);
+      parents.set(id,null);
+    }
+    for(const [x,z,id] of todo){
+      if(endpoints.has(id)){
+        const way=[];
+        for(let key=id;key!==null;key=parents.get(key))way.unshift(city.tiles[key]);
+        return way;
+      }
+      for(const [nx,nz] of C.neighbors(x,z)){
+        const k=C.key(nx,nz);
+        if(parents.has(k)||C.at(city,nx,nz)?.type!=="road")continue;
+        parents.set(k,id);
+        todo.push([nx,nz,k]);
+      }
+    }
+    return [];
+  }
+
+  function workforce(city,C,people,autofill=city.town.auto) {
+    const links=roadLinks(city,C), membership=new Map(), byId=new Map(people.map(person=>[person.id,person]));
+    const sites=new Map(), open=[];
+    for(const tile of Object.values(city.tiles)){
+      const k=C.key(tile.x,tile.z), job=jobs[tile.type];
+      membership.set(k,links(tile));
+      if(!job)continue;
+      sites.set(k,{job,capacity:job.capacity+(tile.level-1)*2,staff:[],tile});
+    }
+    const accessible=(person,key)=>membership.get(person.home)?.some(group=>membership.get(key)?.includes(group));
+    for(const [id,site] of Object.entries(city.town.hires)){
+      const person=byId.get(id), target=sites.get(site);
+      if(person?.age==="adulto"&&target&&target.staff.length<target.capacity&&accessible(person,site))target.staff.push(person);
+      else delete city.town.hires[id];
+    }
+    for(const person of people)if(person.age==="adulto"&&!city.town.hires[person.id])open.push(person);
+    function hire(key) {
+      const site=sites.get(key);
+      if(!site||site.staff.length>=site.capacity)return null;
+      const index=open.findIndex(person=>accessible(person,key));
+      if(index<0)return null;
+      const [person]=open.splice(index,1);
+      site.staff.push(person);
+      city.town.hires[person.id]=key;
+      return person;
+    }
+    if(autofill){
+      // Fill the first shift across the town before filling additional positions.
+      const order=[...sites].sort(([,a],[,b])=>a.job.start-b.job.start);
+      const max=Math.max(0,...order.map(([,site])=>site.capacity));
+      for(let slot=0;slot<max&&open.length;slot++)for(const [key,site] of order)if(site.staff.length<=slot)hire(key);
+    }
+    return {sites,hire};
+  }
+
+  function routine(person,site,date) {
+    const hour=date.hour+date.minute/60, stagger=(person.variant%5)*.11;
+    if(!site)return hour<6||hour>=21?"Dormindo":person.age==="criança"&&hour>=15&&hour<19?"Em lazer":"Em casa";
+    const job=site.job;
+    if(job.start===0&&job.end===24){
+      const shift=site.staff.findIndex(p=>p.id===person.id)%3;
+      const start=shift*8;
+      if(hour>=start&&hour<start+8)return "Trabalhando";
+      return hour>=start-1&&hour<start?"A caminho":"Em casa";
+    }
+    const start=job.start+stagger;
+    if(hour>=start-.8&&hour<start)return "A caminho";
+    if(job.start===8&&hour>=12+stagger&&hour<13+stagger)return "Em pausa";
+    if(hour>=start&&hour<job.end+stagger)return "Trabalhando";
+    if(hour>=job.end+stagger&&hour<job.end+1+stagger)return "Retornando";
+    return hour<6||hour>=23?"Dormindo":"Em casa";
+  }
+
+  function activity(city,date,staff,stats,weather) {
+    const effective={}, paused=new Set(city.town.events.filter(event=>!["done","closed"].includes(event.status)&&event.type==="illness").map(event=>event.patient));
+    const payroll=Array.from(staff.sites.values()).reduce((sum,site)=>sum+site.staff.length*site.job.wage,0);
+    let commerce=0;
+    for(const [key,site] of staff.sites){
+      const onDuty=site.staff.filter(person=>routine(person,site,date)==="Trabalhando"&&!paused.has(person.id)).map(person=>person.id);
+      const present=onDuty.length;
+      const c=root.City?.catalog[site.tile.type];
+      const utilities=(!c?.water||stats.water.served[key])&&(!c?.power||stats.power.served[key]);
+      const rate=utilities?Math.min(1,present/Math.max(1,site.capacity*.65))*(1-.28*weather.rain):0;
+      effective[key]={present,rate,onDuty};
+      if(c?.income)commerce+=Math.round(c.income*rate);
+    }
+    const charge=city.town.paidDay<date.index?Math.min(payroll,Math.floor(city.cash*.04)):0;
+    if(city.town.paidDay<date.index)city.town.paidDay=date.index;
+    return {effective,commerce,charge};
+  }
+
+  function eventTick(city,C,people,staff,operating,weather,elapsed,report) {
+    const town=city.town, resolved=new Set(["done","closed"]);
+    const fireRisk=weather.humidity<.5&&weather.speed>1.5;
+    if(elapsed>=town.nextCheck){
+      const window=Math.floor(elapsed/85);
+      town.nextCheck=elapsed+85;
+      if(people.length>=4&&town.events.filter(e=>!resolved.has(e.status)).length<2){
+        const roll=((Math.imul(window+1,2654435761)^(city.world?.seed||1))>>>0)%100;
+        const type=roll<(fireRisk?28:12)?"fire":roll<43?"theft":roll<64?"illness":null;
+        const eligible=Object.values(city.tiles).filter(tile=>type==="theft"?C.catalog[tile.type].income:tile.type==="house"||type==="fire"&&C.catalog[tile.type].product);
+        if(type&&eligible.length){
+          const point=eligible[roll%eligible.length], key=C.key(point.x,point.z);
+          const patient=type==="illness"?people.find(p=>p.home===key&&p.age==="adulto")?.id:null;
+          const event={id:town.nextId++,type,key,patient,severity:roll%3+1,status:"waiting",started:elapsed,team:null,site:null,due:0,reward:0};
+          town.events.push(event);
+          report(event);
+        }
+      }
+    }
+    const busy=new Set(town.events.filter(e=>["travel","work"].includes(e.status)).map(e=>e.team));
+    for(const event of town.events){
+      if(resolved.has(event.status))continue;
+      const alive=city.tiles[event.key];
+      if(!alive||event.status==="waiting"&&elapsed-event.started>145+event.severity*20){
+        event.status="closed";
+        event.cost=alive?Math.min(city.cash,4*event.severity):0;
+        city.cash-=event.cost;
+        report(event);
+        continue;
+      }
+      if(event.status==="waiting"){
+        let candidate=null;
+        for(const [key,site] of staff.sites){
+          if(C.catalog[site.tile.type].service!==causes[event.type].service||!operating[key]?.present)continue;
+          if(Math.hypot(site.tile.x-alive.x,site.tile.z-alive.z)>C.catalog[site.tile.type].range)continue;
+          const team=site.staff.find(person=>!busy.has(person.id)&&operating[key].onDuty.includes(person.id));
+          const path=team?route(city,C,key,event.key):[];
+          if(path.length&&(!candidate||path.length<candidate.path.length))candidate={key,team,path};
+        }
+        if(!candidate)continue;
+        event.team=candidate.team.id;
+        event.site=candidate.key;
+        event.dispatched=elapsed;
+        event.due=elapsed+4+candidate.path.length*2;
+        event.status="travel";
+        busy.add(event.team);
+        report(event);
+      }else if(!staff.sites.has(event.site)||!route(city,C,event.site,event.key).length){
+        event.status="waiting";event.team=null;event.site=null;report(event);
+      }else if(elapsed>=event.due){
+        if(event.status==="travel"){event.status="work";event.due=elapsed+12+event.severity*4;}
+        else {event.status="done";event.reward=12+event.severity*4;city.cash+=event.reward;town.xp+=event.reward;}
+        report(event);
+      }
+    }
+    if(town.events.length>30)town.events=town.events.filter(e=>!resolved.has(e.status)).concat(town.events.filter(e=>resolved.has(e.status)).slice(-25));
+  }
+
+  const api={initialize,progression,jobs,causes,statuses,residents,route,workforce,routine,activity,eventTick};
+  if(typeof module!=="undefined")module.exports=api;
+  else root.LivingTown=api;
+})(globalThis);
