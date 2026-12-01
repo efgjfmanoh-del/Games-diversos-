@@ -160,6 +160,8 @@
     if(autofill){
       // Fill the first shift across the town before filling additional positions.
       const order=[...sites].sort(([,a],[,b])=>a.job.start-b.job.start);
+      // Cover one worker per emergency shift before adding surplus staff.
+      for(let slot=0;slot<3&&open.length;slot++)for(const [key,site] of order)if(essential(site)&&site.staff.length<=slot)hire(key);
       const max=Math.max(0,...order.map(([,site])=>site.capacity));
       for(let slot=0;slot<max&&open.length;slot++)for(const [key,site] of order)if(site.staff.length<=slot)hire(key);
     }
@@ -168,7 +170,7 @@
 
   function education(city,C,people,staff,stats) {
     const students=people.filter(p=>p.years>=6&&p.years<18);
-    const schools=[...staff.sites].filter(([,site])=>site.tile.type==="school").map(([key,site])=>({key,capacity:stats.water.served[key]?Math.min(C.catalog.school.seats,site.staff.length*12):0,enrolled:0}));
+    const schools=[...staff.sites].filter(([,site])=>site.tile.type==="school").map(([key,site])=>({key,capacity:stats.water.served[key]?Math.min(C.catalog.school.seats*site.tile.level,site.staff.length*12):0,enrolled:0}));
     const assignments=new Map(),cache=new Map();
     for(const student of students){
       const options=[];
@@ -196,16 +198,22 @@
     if(assignment&&h>=15&&h<15.5)return "Retornando";
     return null;
   }
+  const essential=site=>["fire","firecentral","sheriff","marshal","clinic","hospital"].includes(site.tile.type);
+  const shifts=[{start:22,end:6,label:"22h–06h"},{start:6,end:14,label:"06h–14h"},{start:14,end:22,label:"14h–22h"}];
+  const onShift=(hour,shift)=>shift.start>shift.end?hour>=shift.start||hour<shift.end:hour>=shift.start&&hour<shift.end;
+  function shiftOf(person,site){return shifts[Math.max(0,site.staff.findIndex(p=>p.id===person.id))%3];}
+  function shiftCoverage(site){return shifts.map((shift,i)=>({label:shift.label,staff:site.staff.filter((p,j)=>j%3===i).length}));}
   function routine(person,site,date) {
     const hour=date.hour+date.minute/60, stagger=(person.variant%5)*.11;
     const leisure=person.age==="criança"?hour>=15&&hour<19:hour>=16+stagger&&hour<21;
     if(!site)return hour<6||hour>=21?"Dormindo":leisure?"Em lazer":"Em casa";
     const job=site.job;
     if(job.start===0&&job.end===24){
-      const shift=site.staff.findIndex(p=>p.id===person.id)%3;
-      const start=shift*8;
-      if(hour>=start&&hour<start+8)return "Trabalhando";
-      return hour>=start-1&&hour<start?"A caminho":leisure?"Em lazer":hour<6||hour>=23?"Dormindo":"Em casa";
+      const shift=shiftOf(person,site);
+      if(onShift(hour,shift))return "Trabalhando";
+      if((shift.start-hour+24)%24<=1)return "A caminho";
+      if((hour-shift.end+24)%24<.5)return "Retornando";
+      return leisure?"Em lazer":hour<6||hour>=23?"Dormindo":"Em casa";
     }
     const start=job.start+stagger;
     if(hour>=start-.8&&hour<start)return "A caminho";
@@ -224,9 +232,9 @@
       const present=onDuty.length;
       const c=root.City?.catalog[site.tile.type];
       const utilities=(!c?.water||stats.water.served[key])&&(!c?.power||stats.power.served[key]);
-      const rate=utilities?Math.min(1,present/Math.max(1,site.capacity*.65))*(1-.28*weather.rain):0;
-      effective[key]={present,rate,onDuty};
-      if(c?.income)commerce+=Math.round(c.income*rate);
+      const rate=utilities?Math.min(1,present/Math.max(1,(site.job.start===0?Math.ceil(site.capacity/3):site.capacity)*.65))*(1-.28*weather.rain):0;
+      effective[key]={present,rate,onDuty,utilities};
+      if(c?.income)commerce+=Math.round(c.income*site.tile.level*rate);
     }
     const charge=city.town.paidDay<date.index?Math.min(payroll,Math.floor(city.cash*.04)):0;
     if(city.town.paidDay<date.index)city.town.paidDay=date.index;
@@ -269,7 +277,7 @@
       if(event.status==="waiting"){
         let candidate=null;
         for(const [key,site] of staff.sites){
-          if(C.catalog[site.tile.type].service!==causes[event.type].service||!operating[key]?.present)continue;
+          if(C.catalog[site.tile.type].service!==causes[event.type].service||!operating[key]?.present||operating[key].utilities===false)continue;
           if(Math.hypot(site.tile.x-alive.x,site.tile.z-alive.z)>C.catalog[site.tile.type].range)continue;
           const team=site.staff.find(person=>!busy.has(person.id)&&operating[key].onDuty.includes(person.id));
           const path=team?route(city,C,key,event.key):[];
@@ -279,22 +287,33 @@
         event.team=candidate.team.id;
         event.site=candidate.key;
         event.dispatched=elapsed;
+        event.leg="outbound";event.departed=elapsed;event.route=candidate.path.map(p=>C.key(p.x,p.z));
         event.due=elapsed+4+candidate.path.length*2;
         event.status="travel";
         busy.add(event.team);
         report(event);
-      }else if(!staff.sites.has(event.site)||!route(city,C,event.site,event.key).length){
-        event.status="waiting";event.team=null;event.site=null;report(event);
-      }else if(elapsed>=event.due){
-        if(event.status==="travel"){event.status="work";event.due=elapsed+12+event.severity*4;}
-        else {event.status="done";event.reward=12+event.severity*4;city.cash+=event.reward;town.xp+=event.reward;}
+      }else if(!staff.sites.get(event.site)?.staff.some(p=>p.id===event.team)||!route(city,C,event.site,event.key).length){
+        event.status="waiting";event.team=null;event.site=null;event.route=[];event.leg=null;report(event);
+      }else{
+        // A dispatched employee remains reserved through shift change until completion.
+        if(event.status==="travel"&&(!event.route?.length||event.route.some(k=>city.tiles[k]?.type!=="road"))){
+          const path=route(city,C,event.leg==="return"?event.key:event.site,event.leg==="return"?event.site:event.key);
+          event.route=path.map(p=>C.key(p.x,p.z));event.departed=elapsed;event.due=elapsed+4+path.length*2;
+          report(event);
+        }
+        if(elapsed<event.due)continue;
+        if(event.status==="travel"){event.status="work";event.due=elapsed+(event.leg==="return"?18:12)+event.severity*4;}
+        else if(event.type==="illness"&&event.leg!=="return"){
+          const path=route(city,C,event.key,event.site);
+          event.leg="return";event.status="travel";event.route=path.map(p=>C.key(p.x,p.z));event.departed=elapsed;event.due=elapsed+4+path.length*2;
+        }else {event.status="done";event.reward=12+event.severity*4;city.cash+=event.reward;town.xp+=event.reward;}
         report(event);
       }
     }
     if(town.events.length>30)town.events=town.events.filter(e=>!resolved.has(e.status)).concat(town.events.filter(e=>resolved.has(e.status)).slice(-25));
   }
 
-  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
+  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,shiftCoverage,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
   if(typeof module!=="undefined")module.exports=api;
   else root.LivingTown=api;
 })(globalThis);
