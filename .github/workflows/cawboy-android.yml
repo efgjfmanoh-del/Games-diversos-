@@ -24,9 +24,9 @@ jobs:
           EFG_KEY_PASSWORD: ${{ secrets.EFG_KEY_PASSWORD }}
           EXPECTED_CERT: '306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
         run: bash shared/android/validate-signing.sh
-  regression:
+  graphics-lab:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 16
     defaults:
       run:
         working-directory: cawboy-city
@@ -35,7 +35,55 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --no-audit --no-fund
+          cache: npm
+          cache-dependency-path: cawboy-city/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache@v4
+        id: graphics-cache
+        with:
+          path: cawboy-city/graphics-lab/output
+          key: cawboy-glb-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cawboy-city/graphics-lab/*.py', 'cawboy-city/graphics-lab/*.json', 'cawboy-city/graphics-lab/*.mjs', 'cawboy-city/package-lock.json') }}
+      - if: steps.graphics-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y blender
+          blender --version
+          blender -b --threads 2 --python-exit-code 1 --python graphics-lab/produce.py -- --output graphics-lab/raw
+          node graphics-lab/optimize.mjs graphics-lab/raw graphics-lab/output
+      - run: |
+          node graphics-lab/validate.cjs graphics-lab/output
+          printf '%s\n' "$GITHUB_SHA" > graphics-lab/output/commit.txt
+          cd graphics-lab/output
+          sha256sum *.glb manifest.json > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cawboy-graphics-${{ github.sha }}
+          path: cawboy-city/graphics-lab/output/
+          if-no-files-found: error
+
+  regression:
+    needs: graphics-lab
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    defaults:
+      run:
+        working-directory: cawboy-city
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: cawboy-city/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          name: cawboy-graphics-${{ github.sha }}
+          path: cawboy-city/graphics-lab/output/
+      - run: |
+          cd graphics-lab/output
+          test "$(cat commit.txt)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
       - run: node --check sim.js && node --check game.js && node --check world.js && node tests/logic.cjs && node tests/world.cjs && node --check town.js && node tests/town.cjs
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -44,9 +92,10 @@ jobs:
         timeout-minutes: 6
         run: timeout 330s node tests/bake-catalogue.cjs
       - run: node tests/browser.cjs
+      - run: node tests/graphics.cjs
       - run: |
           cd dist
-          sha256sum index.html game.js sim.js world.js town.js babylon.js > SHA256SUMS
+          sha256sum index.html game.js sim.js world.js town.js babylon.js babylonjs.loaders.min.js meshopt_decoder.js visual-engine.js graphics/* > SHA256SUMS
           printf '%s\n' "$GITHUB_SHA" > commit.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -58,6 +107,7 @@ jobs:
           path: |
             cawboy-city/*.png
             cawboy-city/chromium-metrics.json
+            cawboy-city/graphics-metrics.json
           if-no-files-found: error
   apk:
     needs: [signing-preflight, regression]
@@ -94,23 +144,26 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          bash shared/android/sign-apk.sh cawboy-city/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Cawboy-City-0.1.16-alpha.apk
-          APK=output/Cawboy-City-0.1.16-alpha.apk
+          bash shared/android/sign-apk.sh cawboy-city/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Cawboy-City-0.1.17-alpha.apk
+          APK=output/Cawboy-City-0.1.17-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
-          grep -F "package: name='br.com.efg.cawboycity' versionCode='17' versionName='0.1.16'" output/badging.txt
-          for f in index.html game.js sim.js world.js town.js babylon.js; do unzip -p "$APK" "assets/$f" | cmp - "cawboy-city/dist/$f"; done
+          grep -F "package: name='br.com.efg.cawboycity' versionCode='18' versionName='0.1.17'" output/badging.txt
+          while IFS= read -r f; do
+            unzip -p "$APK" "assets/$f" | cmp - "cawboy-city/dist/$f"
+          done < <(cd cawboy-city/dist && find . -type f -printf '%P\n' | sort)
+          stat -c 'Signed APK size: %s bytes' "$APK"
           cp "$APK" output/cawboy.apk
           python3 - <<'PY'
           import pathlib, hashlib, json
           a=pathlib.Path('output/cawboy.apk').read_bytes()
-          manifest={'package':'br.com.efg.cawboycity','versionCode':17,'versionName':'0.1.16','asset':'cawboy.apk','size':len(a),'sha256':hashlib.sha256(a).hexdigest(),'certificateSha256':'306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'}
+          manifest={'package':'br.com.efg.cawboycity','versionCode':18,'versionName':'0.1.17','asset':'cawboy.apk','size':len(a),'sha256':hashlib.sha256(a).hexdigest(),'certificateSha256':'306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'}
           pathlib.Path('output/update.json').write_text(json.dumps(manifest,indent=2)+'\n')
           PY
           (cd output && sha256sum *.apk update.json > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Cawboy-City-0.1.16-alpha-signed
+          name: Cawboy-City-0.1.17-alpha-signed
           path: output/
           if-no-files-found: error
           retention-days: 14
@@ -128,7 +181,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Cawboy-City-0.1.16-alpha-signed
+          name: Cawboy-City-0.1.17-alpha-signed
           path: output
       - name: Verify and publish test channel
         env:
@@ -144,7 +197,7 @@ jobs:
           m=json.loads(pathlib.Path('output/update.json').read_text())
           a=pathlib.Path('output/cawboy.apk').read_bytes()
           assert m['package']=='br.com.efg.cawboycity' and m['asset']=='cawboy.apk'
-          assert m['versionCode']==17 and m['versionName']=='0.1.16'
+          assert m['versionCode']==18 and m['versionName']=='0.1.17'
           assert m['size']==len(a) and m['sha256']==hashlib.sha256(a).hexdigest()
           assert m['certificateSha256']=='306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
           PY

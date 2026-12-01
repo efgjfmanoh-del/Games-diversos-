@@ -2,14 +2,14 @@ plugins { id 'com.android.application' }
 android {
  namespace 'br.com.efg.cawboycity'
  compileSdk 35
- defaultConfig { applicationId 'br.com.efg.cawboycity'; minSdk 23; targetSdk 35; versionCode 17; versionName '0.1.16' }
+ defaultConfig { applicationId 'br.com.efg.cawboycity'; minSdk 23; targetSdk 35; versionCode 18; versionName '0.1.17' }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'androidx.core:core:1.13.1' }
 def copyGame = tasks.register('copyGame', Sync) {
  from rootProject.file('../dist')
  into layout.buildDirectory.dir('generated/gameAssets')
- doFirst { ['index.html','game.js','sim.js','world.js','town.js','babylon.js'].each { if(!rootProject.file('../dist/'+it).isFile()) throw new GradleException('Missing validated asset: '+it) } }
+ doFirst { ['index.html','game.js','sim.js','world.js','town.js','babylon.js','babylonjs.loaders.min.js','meshopt_decoder.js','visual-engine.js','graphics/manifest.json'].each { if(!rootProject.file('../dist/'+it).isFile()) throw new GradleException('Missing validated asset: '+it) } }
 }
 android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/gameAssets'))
 tasks.named('preBuild').configure { dependsOn copyGame }
