@@ -47,12 +47,13 @@
     const chance = random(seed,slot,1);
     const kind = chance<wet*.14?5:chance<wet*.36?4:chance<wet?3:
       chance<wet+.11?2:chance<wet+.24?1:chance>.965?8:chance>.91?7:chance>.79?6:0;
-    const temperature = [11,22,33,23][seasonIndex]+(random(seed,slot,2)-.5)*9;
+    const temperature = [2,22,33,23][seasonIndex]+(random(seed,slot,2)-.5)*9;
     const angle = random(seed,slot,3)*2*Math.PI;
     const speed = [1.4,2.2,3.1,4.1,6.2,10,2.9,12,15][kind];
-    return {kind,label:LABELS[kind],cloud:[.08,.35,.72,.78,.89,1,.12,.45,.55][kind],
+    const snow=seasonIndex===0&&temperature<0&&[3,4,5].includes(kind)?[0,0,0,.3,.65,1][kind]:0;
+    return {kind,label:snow?(snow>.6?"Neve intensa":"Neve leve"):LABELS[kind],snow,cloud:[.08,.35,.72,.78,.89,1,.12,.45,.55][kind],
       humidity:[.27,.34,.53,.72,.87,.94,.14,.26,.12][kind],
-      rain:[0,0,0,.25,.66,1,0,0,0][kind],temperature,
+      rain:snow?0:[0,0,0,.25,.66,1,0,0,0][kind],temperature,
       dust:[.06,0,0,0,0,0,.24,.38,1][kind],x:Math.sin(angle)*speed,z:Math.cos(angle)*speed};
   }
 
@@ -61,7 +62,7 @@
     const slot = Math.floor(time);
     const current = weatherSlot(seed,slot), previous = weatherSlot(seed,slot-1);
     const blend = smooth(Math.min(1,(time-slot)*5));
-    for (const key of ["cloud","humidity","rain","temperature","dust","x","z"]) {
+    for (const key of ["cloud","humidity","rain","snow","temperature","dust","x","z"]) {
       current[key] = between(previous[key],current[key],blend);
     }
     current.speed = Math.hypot(current.x,current.z);

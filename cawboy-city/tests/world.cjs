@@ -38,3 +38,5 @@ A.equal(log.expenses,3000);
 A.equal(log.produced,600);
 A.equal(log.events.length,0);
 console.log('Calendar rollover, save migration, weather continuity and career aggregation OK');
+
+let snowy=false;for(let i=0;i<600;i++)if(W.weatherSlot(7,i).snow>0)snowy=true;A.ok(snowy);console.log("Winter snow weather OK");

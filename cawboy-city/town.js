@@ -8,7 +8,7 @@
     tower:["Operador de água",3,3,0,24],well:["Operador de água",2,3,0,24],reservoir:["Operador de água",5,4,0,24],
     wind:["Operador de energia",3,4,0,24],coal:["Operador de energia",5,4,0,24],steam:["Operador de energia",6,4,0,24],
     drain:["Sanitarista",3,3],treatment:["Sanitarista",5,4],dump:["Coletor",3,3],sorting:["Triagem",5,3],
-    council:["Funcionário municipal",4,3],hall:["Funcionário municipal",6,4],depot:["Almoxarife",4,3],school:["Professor",2,4,8,15]
+    council:["Funcionário municipal",4,3],hall:["Funcionário municipal",6,4],depot:["Almoxarife",4,3],school:["Professor",2,4,8,15],farm:["Agricultor",4,3],ranchfood:["Pecuarista",4,4],bakery:["Padeiro",3,3,6,16],butcher:["Açougueiro",3,4],market:["Feirante",4,3],tailor:["Alfaiate",3,3],funeral:["Agente funerário",3,4],cemetery:["Zelador",2,3]
   }).map(([type,[role,capacity,wage,start=8,end=18]])=>[type,{role,capacity,wage,start,end}]));
   const female=["Ada","Clara","Eva","Inês","Luzia","Rosa","Marta","Amélia"];
   const male=["Elias","Bento","José","Davi","Tomás","Rui","Mateus","Vicente"];
@@ -37,10 +37,10 @@
     if(!Number.isFinite(city.town.xp)||city.town.xp<0)city.town.xp=0;
   }
 
-  function residents(city,C) {
+  function seededResidents(city,C) {
     const results=[];
     for(const home of Object.values(city.tiles)){
-      if(home.type!=="house")continue;
+      if(!C.isHome(home.type))continue;
       const homeKey=C.key(home.x,home.z);
       const family=(home.x*29+home.z*43)%surnames.length;
       const offset=home.x*149+home.z*83;
@@ -63,6 +63,62 @@
     return results;
   }
 
+  const LIFE_YEAR=84;
+  const bound=(n,min=0,max=100)=>Math.max(min,Math.min(max,n));
+  const chance=value=>{let h=2166136261;for(const ch of String(value))h=Math.imul(h^ch.charCodeAt(0),16777619);return (h>>>0)/4294967296;};
+  function enableLife(city,C,day){
+    if(city.town.life?.version!==1)city.town.life={version:1,lastDay:day,homes:{},stocks:{},graves:{},pending:[],history:[],births:0,deaths:0,buried:0,departed:0,nextBirth:1,snowpack:0,metrics:{fed:0,hungry:0,cold:0,food:0,meat:0,bread:0}};
+    syncLife(city,C);return city.town.life;
+  }
+  function syncLife(city,C){
+    const life=city.town?.life;if(!life)return;
+    const byHome=new Map();for(const p of seededResidents(city,C)){if(!byHome.has(p.home))byHome.set(p.home,[]);byHome.get(p.home).push(p);}
+    for(const k of Object.keys(life.homes))if(!byHome.has(k)){life.departed+=life.homes[k].members.length;delete life.homes[k];}
+    for(const [k,people] of byHome){const h=life.homes[k]??={capacity:0,members:[],pantry:people.length*3,shop:null};
+      if(people.length>h.capacity)for(const p of people.slice(h.capacity))h.members.push({...p,ageDays:p.years*LIFE_YEAR+Math.floor(chance(p.id)*LIFE_YEAR),hunger:0,warmth:100,health:100,caregiverOrigin:p.caregiver});
+      h.capacity=people.length;}
+  }
+  function residents(city,C){
+    if(!city.town?.life)return seededResidents(city,C);
+    syncLife(city,C);const out=[];
+    for(const h of Object.values(city.town.life.homes)){
+      const young=h.members.some(p=>p.ageDays<6*LIFE_YEAR);
+      for(const p of h.members){p.years=Math.floor(p.ageDays/LIFE_YEAR);p.age=p.years<18?"criança":p.years>=65?"idoso":"adulto";
+        p.caregiver=!!(young&&p.relation==="responsável"&&p.caregiverOrigin&&!city.town.hires[p.id]);p.eligible=p.age==="adulto"&&!p.caregiver;out.push(p);}
+    }return out;
+  }
+  function lifeDay(city,C,staff,stats,weather,day,report=()=>{}){
+    const L=city.town.life;if(!L||day<=L.lastDay)return false;if(day!==L.lastDay+1)throw Error("Life day out of order");syncLife(city,C);
+    const links=roadLinks(city,C),groups=new Map(Object.entries(city.tiles).map(([k,v])=>[k,links(v)])),connected=(a,b)=>groups.get(a)?.some(n=>groups.get(b)?.includes(n));
+    const sites=[...staff.sites].filter(([k,site])=>site.staff.length&&groups.get(k)?.length&&(!C.catalog[site.tile.type].water||stats.water.served[k])&&(!C.catalog[site.tile.type].power||stats.power.served[k]));
+    const stock=k=>L.stocks[k]??={grain:0,meat:0,bread:0,food:0,preparedMeat:0};
+    const units=(site,rate)=>Math.max(1,Math.floor(rate*site.tile.level*Math.min(1,site.staff.length/site.capacity)));
+    for(const k of Object.keys(L.stocks))if(!city.tiles[k])delete L.stocks[k];
+    for(const [k,site] of sites){const c=C.catalog[site.tile.type],b=stock(k);if(c.grain)b.grain=Math.min(200,b.grain+units(site,c.grain));if(c.meat)b.meat=Math.min(150,b.meat+units(site,c.meat));if(c.foodImport)b.food=Math.min(150,b.food+units(site,c.foodImport));}
+    for(const [k,site] of sites){const raw=C.catalog[site.tile.type].foodProcess;if(!raw)continue;let left=units(site,18);const b=stock(k),out=raw==="grain"?"bread":"preparedMeat";left=Math.min(left,150-b[out]);for(const [source] of sites){if(!left||!connected(source,k))continue;const from=stock(source),amount=Math.min(left,from[raw]||0);from[raw]-=amount;left-=amount;b[out]+=amount;}}
+    const shops=sites.filter(([,site])=>C.catalog[site.tile.type].foodImport||C.catalog[site.tile.type].foodProcess),clothiers=sites.filter(([,site])=>site.tile.type==="tailor");
+    const M={fed:0,hungry:0,cold:0,food:0,meat:0,bread:0,grain:0,rawMeat:0};
+    const remember=e=>{L.history.push(e);if(L.history.length>120)L.history.shift();report(e);};
+    const temp=weather.temperature??12;L.snowpack=bound((L.snowpack||0)+(weather.snow||0)*.48-(temp>3?.18:0),0,1);
+    for(const [k,h] of Object.entries(L.homes)){
+      const options=shops.filter(([shop])=>connected(k,shop));h.shop=options[0]?.[0]??null;
+      const clothing=clothiers.some(([shop])=>connected(k,shop));let heated=temp>=8;if(!heated&&city.wood>0&&temp<4){city.wood--;heated=true;}
+      for(const p of h.members){p.ageDays++;let meal=false;
+        for(const [shop] of options){const b=stock(shop);for(const product of ["bread","preparedMeat","food"])if(b[product]>0){b[product]--;meal=true;h.shop=shop;break;}if(meal)break;}
+        if(!meal&&h.pantry>0){h.pantry--;meal=true;}p.hunger=bound((p.hunger||0)+(meal?-26:17));
+        p.warmth=temp>=8?100:bound(64+temp*4+(heated?25:0)+(clothing?18:0)+(city.tiles[k].type==="manor"?8:0));p.health=bound((p.health??100)+(p.hunger>65?-5:1)+(p.warmth<40?-4:0)+(stats.local.health[k]?2:0));
+        if(meal)M.fed++;if(p.hunger>50)M.hungry++;if(p.warmth<55)M.cold++;
+      }
+      const dead=h.members.filter(p=>p.ageDays>=100*LIFE_YEAR||(p.ageDays>=70*LIFE_YEAR&&chance(p.id+"|"+day)<((p.ageDays/LIFE_YEAR-69)/LIFE_YEAR)*.045*(p.health<50?1.8:1)));
+      for(const p of dead){delete city.town.hires[p.id];L.deaths++;const e={kind:"death",day,id:p.id,name:p.name,home:k,age:Math.floor(p.ageDays/LIFE_YEAR)};L.pending.push(e);remember(e);}
+      if(dead.length){const ids=new Set(dead.map(p=>p.id));h.members=h.members.filter(p=>!ids.has(p.id));}
+      const adults=h.members.filter(p=>p.ageDays>=18*LIFE_YEAR&&p.ageDays<48*LIFE_YEAR);
+      if(h.members.length<h.capacity&&adults.length>=2&&adults.some(p=>p.gender==="F")&&adults.some(p=>p.gender==="M")&&adults.every(p=>p.health>65)&&chance(k+"|birth|"+day)<.025){const i=L.nextBirth++,parent=adults[0],gender=i%2?"F":"M",names=gender==="F"?female:male,id=k+"/b"+i,name=names[i%names.length]+" "+parent.name.split(" ").at(-1);h.members.push({id,home:k,familyId:parent.familyId,gender,age:"criança",years:0,ageDays:0,eligible:false,caregiver:false,relation:"filho/filha",name,variant:i%19,hunger:0,warmth:100,health:100});L.births++;remember({kind:"birth",day,id,name,home:k});}
+    }
+    const undertakers=sites.filter(([,site])=>site.tile.type==="funeral").map(([key,site])=>({key,left:site.staff.length})),cemeteries=sites.filter(([,site])=>site.tile.type==="cemetery");
+    for(const e of L.pending.slice()){const u=undertakers.find(p=>p.left>0&&connected(e.home,p.key));if(!u)continue;const c=cemeteries.find(([k,site])=>connected(u.key,k)&&(L.graves[k]||0)<C.catalog.cemetery.burial*site.tile.level);if(!c)continue;u.left--;L.graves[c[0]]=(L.graves[c[0]]||0)+1;L.buried++;L.pending.splice(L.pending.indexOf(e),1);remember({kind:"burial",day,id:e.id,name:e.name,home:e.home,cemetery:c[0]});}
+    for(const b of Object.values(L.stocks)){M.food+=b.food+b.bread+b.preparedMeat;M.meat+=b.preparedMeat;M.bread+=b.bread;M.grain+=b.grain;M.rawMeat+=b.meat;}L.metrics=M;L.lastDay=day;return true;
+  }
   function roadLinks(city,C) {
     const groups=new Map();
     let next=0;
@@ -162,6 +218,7 @@
       const order=[...sites].sort(([,a],[,b])=>a.job.start-b.job.start);
       // Cover one worker per emergency shift before adding surplus staff.
       for(let slot=0;slot<3&&open.length;slot++)for(const [key,site] of order)if(essential(site)&&site.staff.length<=slot)hire(key);
+      for(const [key,site] of order)if(["farm","ranchfood","bakery","butcher","market","store","general"].includes(site.tile.type)&&!site.staff.length)hire(key);
       const max=Math.max(0,...order.map(([,site])=>site.capacity));
       for(let slot=0;slot<max&&open.length;slot++)for(const [key,site] of order)if(site.staff.length<=slot)hire(key);
     }
@@ -261,7 +318,7 @@
         const educationCoverage=city.town.educationCoverage??0;
         const theftEnd=fireChance+theftRisk(educationCoverage);
         const type=roll<fireChance?"fire":roll<theftEnd?"theft":roll<Math.min(100,theftEnd+21)?"illness":null;
-        const eligible=Object.values(city.tiles).filter(tile=>type==="theft"?C.catalog[tile.type].income:tile.type==="house"||type==="fire"&&C.catalog[tile.type].product);
+        const eligible=Object.values(city.tiles).filter(tile=>type==="theft"?C.catalog[tile.type].income:C.isHome(tile.type)||type==="fire"&&C.catalog[tile.type].product);
         if(type&&eligible.length){
           const point=eligible[roll%eligible.length], key=C.key(point.x,point.z);
           const patient=type==="illness"?people.find(p=>p.home===key&&p.age==="adulto")?.id:null;
@@ -321,7 +378,7 @@
     if(town.events.length>30)town.events=town.events.filter(e=>!resolved.has(e.status)).concat(town.events.filter(e=>resolved.has(e.status)).slice(-25));
   }
 
-  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,daytimeOuting,shiftCoverage,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
+  const api={initialize,enableLife,syncLife,lifeDay,LIFE_YEAR,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,daytimeOuting,shiftCoverage,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
   if(typeof module!=="undefined")module.exports=api;
   else root.LivingTown=api;
 })(globalThis);

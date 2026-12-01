@@ -5,3 +5,4 @@ const rot=C.newCity("Rotação");rot.cash=50000;rot.wood=100;A.ok(C.buildRoad(ro
 for(const [type,x,z] of [["house",12,7],["tower",3,7],["wind",4,9],["drain",5,9],["dump",6,9]])rot.tiles[C.key(x,z)]={type,x,z,level:1};
 for(const [kind,source,capacity,reverse] of [["power","4,9",18,false],["sewage","5,9",25,true],["waste","6,9",30,true]]){const v=C.stats(rot)[kind],edges=C.utilityFlow(rot,v,reverse);A.equal(v.capacity,capacity);A.ok(edges.length>0);A.ok(edges.some(e=>reverse?e.to===source:e.from===source));const tile=rot.tiles[source];A.ok(C.upgrade(rot,tile.x,tile.z));A.equal(C.stats(rot)[kind].capacity,capacity*2);}
 console.log("Rotation persistence and utility flow/upgrades OK");
+const batch=C.newCity(),single=C.newCity();for(let i=0;i<75;i++)C.tick(single);C.tick(batch,null,75);A.deepEqual(batch,single);A.ok(C.isHome("cottage")&&C.isHome("manor"));console.log("Batch tick and housing types OK");
