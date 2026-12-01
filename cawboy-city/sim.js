@@ -13,6 +13,7 @@ globalThis.City = (function simulation(){
  funeral:{name:"Funerária",cost:260,water:1,income:2,unlock:1},
  cemetery:{name:"Cemitério",cost:180,burial:24,unlock:1}
  });
+ Object.assign(catalog,{brickworks:{name:"Olaria",cost:320,pollution:4,emission:30,product:8,unlock:2},quarry:{name:"Pedreira",cost:380,pollution:5,emission:42,product:10,unlock:3},workshop:{name:"Oficina de carpintaria",cost:280,pollution:2,emission:12,product:7,unlock:2},textile:{name:"Fábrica têxtil",cost:440,pollution:3,emission:20,income:8,water:2,power:2,unlock:4}});categories.find(c=>c.id==="industry").types.push("brickworks","quarry","workshop","textile");
  catalog.builders={name:"Escritório de obras",cost:240,unlock:1};categories.find(c=>c.id==="government").types.push("builders");
  catalog.store.foodImport=12;catalog.general.foodImport=10;
  categories.find(c=>c.id==="homes").types.push("cottage","manor");
@@ -71,7 +72,8 @@ globalThis.City = (function simulation(){
  const upgradeCost=t=>isHome(t?.type)?{wood:5,cash:100}:{wood:8*(t?.level||1),cash:Math.ceil((catalog[t?.type]?.cost||0)*.5)*(t?.level||1)};
  const canUpgrade=(s,x,z,a=stats(s))=>{const t=at(s,x,z);if(!upgradeable(t)||t.level>=3)return false;const cost=upgradeCost(t);if(s.wood<cost.wood||s.cash<cost.cash)return false;const k=key(x,z),c=catalog[t.type];return isHome(t.type)?!!(a.water.served[k]&&a.power.served[k]&&a.happiness[k]>=55):adjacentRoad(s,x,z)&&(!c.water||a.water.served[k])&&(!c.power||a.power.served[k]);};
  const rotateBuilding=(s,x,z,turn=1,initial=0)=>{const t=at(s,x,z);if(!t||t.type==="road"||![-1,1].includes(turn)||!validRotation(initial))return false;t.rotation=((t.rotation??initial)+turn+4)%4;return true;};
+ const upgradeBatch=(s,category,level)=>{const types=categories.find(c=>c.id===category)?.types||[];const targets=Object.values(s.tiles).filter(t=>types.includes(t.type)&&t.level===level&&upgradeable(t)).sort((a,b)=>a.z-b.z||a.x-b.x);const upgraded=[];for(const t of targets)if(upgrade(s,t.x,t.z))upgraded.push(key(t.x,t.z));return {upgraded,skipped:targets.length-upgraded.length};};
  const upgrade=(s,x,z)=>{if(!canUpgrade(s,x,z))return false;const t=at(s,x,z),cost=upgradeCost(t);s.wood-=cost.wood;s.cash-=cost.cash;t.level++;return true;};
  const restore=raw=>{try{const s=JSON.parse(raw);if(s.schema!==1||typeof s.name!=="string"||!Number.isFinite(s.cash)||s.cash<0||!Number.isFinite(s.wood)||!Number.isInteger(s.ticks)||!Number.isInteger(s.step)||!Array.isArray(s.queue)||!s.tiles||typeof s.tiles!=="object")return null;for(const [k,t] of Object.entries(s.tiles))if(!valid(t.x,t.z)||k!==key(t.x,t.z)||!Object.hasOwn(catalog,t.type)||!Number.isInteger(t.level)||t.level<1||t.level>3||(t.rotation!==undefined&&(!validRotation(t.rotation)||t.type==="road"))||(t.familySize!==undefined&&(t.type!=="house"||t.familySize!==5)))return null;return s;}catch{return null;}};
- return {N,catalog,isHome,homePopulation,residentCount,key,at,valid,neighbors,newCity,build,rotateBuilding,remove,stats,waterFlow,utilityFlow,tick,produce,upgrade,upgradeable,upgradeCost,canUpgrade,restore,adjacentRoad,roadPath,roadQuote,buildRoad,pollutionAt,variant,categories,level,unlocked,countType,canBuild};
+ return {N,catalog,isHome,homePopulation,residentCount,key,at,valid,neighbors,newCity,build,rotateBuilding,remove,stats,waterFlow,utilityFlow,tick,produce,upgrade,upgradeBatch,upgradeable,upgradeCost,canUpgrade,restore,adjacentRoad,roadPath,roadQuote,buildRoad,pollutionAt,variant,categories,level,unlocked,countType,canBuild};
 })();

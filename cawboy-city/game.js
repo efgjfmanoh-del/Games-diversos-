@@ -288,6 +288,7 @@
    if(tile.type==="mill")installMillDrive(node);
    const {type}=tile;
    if(type==="road")return node;
+   if(["brickworks","quarry","workshop","textile"].includes(type)){const i=["brickworks","quarry","workshop","textile"].indexOf(type);if(i===0){cyl("brick kiln",.26,.74,.30,.40,-.26,M.rock,node,8);for(let j=0;j<4;j++)box("brick stack",.28,.06,.20,.28,.08+j*.06,.25,M.roof,node);}if(i===1){for(let j=0;j<5;j++)box("quarry stone",.18,.11+j*.04,.18,-.34+j*.15,.1,.30,M.rock,node);}if(i===2){for(let j=0;j<4;j++)box("wood planks",.42,.05,.14,.21,.08+j*.05,.30,M.light,node);box("workbench",.39,.07,.21,-.22,.32,.38,M.wood,node);}if(i===3){cyl("textile exhaust",.12,1.08,.30,.58,-.28,M.metal,node,8);for(let j=0;j<3;j++)cyl("fabric roll",.13,.22,-.25+j*.18,.16,.32,wallMats[j],node,8);}}
    if(["house","saloon","hotel","store","general","hall","sheriff","marshal","clinic","hospital","council","depot","fire","firecentral"].includes(type)){
      box("oil lamp bracket",.105,.025,.035,-.29,.48,.43,M.dark,node,false);
      box("oil lamp crown",.075,.027,.070,-.33,.49,.45,copper,node,false);
@@ -1402,7 +1403,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
 
  function processLifeDays(fast=false){
    const life=city.town.life,day=W.calendar(world.elapsed).index;if(!life||life.lastDay>=day)return;
-   let changed=false;while(life.lastDay<day){const next=life.lastDay+1,weather=W.weather(world.seed,next*W.DAY-480+720);F.lifeDay(city,C,workforce,C.stats(city),weather,next,e=>{const title={birth:"Nascimento",death:"Falecimento",burial:"Sepultamento"}[e.kind];record("life-"+e.kind,e);W.entry(career,next*W.DAY-480,title+" — "+e.name);});buildWorkforce();changed=true;}
+   let changed=false;while(life.lastDay<day){const next=life.lastDay+1,weather=W.weather(world.seed,next*W.DAY-480+720);F.lifeDay(city,C,workforce,C.stats(city),weather,next,e=>{const title={birth:"Nascimento",death:"Falecimento",burial:"Sepultamento",adult:"Tornou-se adulto",retirement:"Aposentadoria"}[e.kind];if(e.kind==="adult"||e.kind==="retirement")notify(e.name+" · "+title);record("life-"+e.kind,e);W.entry(career,next*W.DAY-480,title+" — "+e.name);});buildWorkforce();changed=true;}
    if(changed){rebuild();refresh();save();}
  }
  async function advanceCalendar(days){
@@ -1421,6 +1422,8 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    }}catch(e){stopAdvance=true;record("calendar-error",{message:String(e)});notify("Avanço interrompido; confira o save.");}
    finally{fastForward=false;worldLast=performance.now();if(started){rebuild();updateWeather();refresh();save();notify(stopAdvance?"Avanço interrompido":"Calendário atualizado");}$("advancePanel").classList.add("hidden");}
  }
+ $("batchUpgrade").onclick=()=>{if(fastForward)return;const category=$("batchCategory").value,level=Number($("batchLevel").value);const result=C.upgradeBatch(city,category,level);for(const key of result.upgraded){reviseProgress("upgrade",10);record("batch-upgrade",{key,category,level});}if(result.upgraded.length){rebuild();refresh();save();}notify(result.upgraded.length+" melhorias · "+result.skipped+" sem requisitos");renderWeather();};
+ $("zonePlan").onclick=()=>{const enabled=!zoneOverlay.isEnabled();if(enabled)drawZonePlan();zoneOverlay.setEnabled(enabled);$("zonePlan").textContent=enabled?"Ocultar setores":"Mostrar setores";$("weatherPanel").classList.add("hidden");};
  $("autoBuild").onchange=()=>{city.town.construction.auto=$("autoBuild").checked;save();};
  $("stagedBuild").onchange=()=>{city.town.construction.manual=$("stagedBuild").checked;save();};
  for(const b of document.querySelectorAll("[data-advance]"))b.onclick=()=>advanceCalendar(Number(b.dataset.advance));
@@ -1495,6 +1498,8 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    if(!$("weatherPanel").classList.contains("hidden"))renderWeather();
    if(!$("cityAdmin").classList.contains("hidden"))renderAdmin();
  }
+ const zoneOverlay=B.MeshBuilder.CreateGround("urban zoning overlay",{width:32,height:32},scene);zoneOverlay.position.set(15.5,.13,15.5);zoneOverlay.isPickable=false;const zoneTexture=new B.DynamicTexture("urban zoning texture",{width:512,height:512},scene,false);const zoneMat=new B.StandardMaterial("urban zoning material",scene);zoneMat.diffuseTexture=zoneTexture;zoneMat.emissiveTexture=zoneTexture;zoneMat.disableLighting=true;zoneMat.alpha=.45;zoneMat.specularColor=B.Color3.Black();zoneOverlay.material=zoneMat;zoneOverlay.setEnabled(false);
+ function drawZonePlan(){const ctx=zoneTexture.getContext(),colors={residential:"#60A65D",commerce:"#D9A63D",civic:"#B0A6E8",industry:"#9C6545",energy:"#E0D441",water:"#479ED1",sanitation:"#5F9A9A",waste:"#777777",food:"#8DA84D"};for(let z=0;z<C.N;z++)for(let x=0;x<C.N;x++){ctx.fillStyle=colors[F.districtAt(C,x,z)];ctx.fillRect(x*16,(C.N-1-z)*16,16,16);}zoneTexture.update();}
  function renderWeather() {
    if(!world)return;
    const date = W.calendar(world.elapsed);
@@ -1508,7 +1513,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
      rows.push([dateLabel(W.calendar(time)),forecast.label]);
    }
    $("weatherDetails").replaceChildren(infoRows(rows));
-   const list=$("constructionList");list.replaceChildren();const projects=Object.entries(city.town.construction?.plots||{});for(const [key,p] of projects){const row=document.createElement("div");row.textContent=C.catalog[p.type].name+" · "+p.status+" · "+Math.floor(p.work/240*100)+"% · "+p.workers.length+" trabalhadores ";const cancel=document.createElement("button");cancel.textContent="Cancelar";cancel.onclick=()=>{if(F.cancelConstruction(city,C,key)){rebuild();save();renderWeather();}};row.append(cancel);list.append(row);}if(!projects.length)list.textContent="Nenhuma obra. Construa o Escritório de obras e mantenha funcionários e madeira disponíveis.";
+   const list=$("constructionList");list.replaceChildren();const projects=Object.entries(city.town.construction?.plots||{});for(const [key,p] of projects){const row=document.createElement("div");row.textContent=C.catalog[p.type].name+" · "+p.status+" · "+Math.floor(p.work/240*100)+"% · "+p.workers.length+" trabalhadores ";const cancel=document.createElement("button");cancel.textContent="Cancelar";cancel.onclick=()=>{if(F.cancelConstruction(city,C,key)){rebuild();save();renderWeather();}};row.append(cancel);list.append(row);}if(!projects.length)list.textContent="Nenhuma obra ativa.";const reason=document.createElement("p");reason.textContent=city.town.construction?.reason||"Aguardando planejamento";list.append(reason);
  }
  function directionName(degrees) {
    return ["N","NE","L","SE","S","SO","O","NO"][Math.round(degrees/45)%8];

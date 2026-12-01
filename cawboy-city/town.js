@@ -8,7 +8,7 @@
     tower:["Operador de água",3,3,0,24],well:["Operador de água",2,3,0,24],reservoir:["Operador de água",5,4,0,24],
     wind:["Operador de energia",3,4,0,24],coal:["Operador de energia",5,4,0,24],steam:["Operador de energia",6,4,0,24],
     drain:["Sanitarista",3,3],treatment:["Sanitarista",5,4],dump:["Coletor",3,3],sorting:["Triagem",5,3],
-    council:["Funcionário municipal",4,3],hall:["Funcionário municipal",6,4],depot:["Almoxarife",4,3],school:["Professor",2,4,8,15],farm:["Agricultor",4,3],ranchfood:["Pecuarista",4,4],bakery:["Padeiro",3,3,6,16],butcher:["Açougueiro",3,4],market:["Feirante",4,3],tailor:["Alfaiate",3,3],funeral:["Agente funerário",3,4],cemetery:["Zelador",2,3],builders:["Construtor / carpinteiro",4,4,7,18]
+    council:["Funcionário municipal",4,3],hall:["Funcionário municipal",6,4],depot:["Almoxarife",4,3],school:["Professor",2,4,8,15],farm:["Agricultor",4,3],ranchfood:["Pecuarista",4,4],bakery:["Padeiro",3,3,6,16],butcher:["Açougueiro",3,4],market:["Feirante",4,3],tailor:["Alfaiate",3,3],funeral:["Agente funerário",3,4],cemetery:["Zelador",2,3],builders:["Construtor / carpinteiro",4,4,7,18],brickworks:["Oleiro",4,3],quarry:["Canteiro",4,3],workshop:["Carpinteiro",4,3],textile:["Tecelão",5,3]
   }).map(([type,[role,capacity,wage,start=8,end=18]])=>[type,{role,capacity,wage,start,end}]));
   const female=["Ada","Clara","Eva","Inês","Luzia","Rosa","Marta","Amélia"];
   const male=["Elias","Bento","José","Davi","Tomás","Rui","Mateus","Vicente"];
@@ -103,7 +103,7 @@
     for(const [k,h] of Object.entries(L.homes)){
       const options=shops.filter(([shop])=>connected(k,shop));h.shop=options[0]?.[0]??null;
       const clothing=clothiers.some(([shop])=>connected(k,shop));let heated=temp>=8;if(!heated&&city.wood>0&&temp<4){city.wood--;heated=true;}
-      for(const p of h.members){p.ageDays++;let meal=false;
+      for(const p of h.members){const was=p.ageDays;p.ageDays++;if(was<18*LIFE_YEAR&&p.ageDays>=18*LIFE_YEAR){p.age="adulto";p.years=18;p.eligible=true;remember({kind:"adult",day,id:p.id,name:p.name,home:k,age:18});}if(was<65*LIFE_YEAR&&p.ageDays>=65*LIFE_YEAR){p.age="idoso";p.years=65;p.eligible=false;delete city.town.hires[p.id];remember({kind:"retirement",day,id:p.id,name:p.name,home:k,age:65});}let meal=false;
         for(const [shop] of options){const b=stock(shop);for(const product of ["bread","preparedMeat","food"])if(b[product]>0){b[product]--;meal=true;h.shop=shop;break;}if(meal)break;}
         if(!meal&&h.pantry>0){h.pantry--;meal=true;}p.hunger=bound((p.hunger||0)+(meal?-26:17));
         p.warmth=temp>=8?100:bound(64+temp*4+(heated?25:0)+(clothing?18:0)+(city.tiles[k].type==="manor"?8:0));p.health=bound((p.health??100)+(p.hunger>65?-5:1)+(p.warmth<40?-4:0)+(stats.local.health[k]?2:0));
@@ -386,7 +386,7 @@
   }
   function orderConstruction(city,C,type,x,z,office,rotation=null,auto=false){
     const c=city.town.construction,key=C.key(x,z),lot=city.tiles[office],spec=C.catalog[type];
-    if(!c||!spec||type==="builders"||!lot||lot.type!=="builders"||Object.keys(c.plots).length>=2||!C.canBuild(city,type,x,z)||!C.adjacentRoad(city,x,z))return false;
+    if(!c||!spec||!lot||lot.type!=="builders"||Object.keys(c.plots).length>=Math.max(2,2*C.countType(city,"builders"))||!C.canBuild(city,type,x,z)||!C.adjacentRoad(city,x,z))return false;
     if(spec.unique&&Object.values(c.plots).some(p=>p.type===type))return false;
     const wood=type==="road"?0:Math.max(2,Math.ceil(spec.cost/100)),cash=spec.cost;
     if(city.wood<wood||city.cash-cash<(auto?Math.max(250,Math.floor(city.cash*.20)):0))return false;
@@ -417,45 +417,60 @@
       if(!C.build(city,p.type,p.x,p.z,p.rotation??undefined)){city.cash-=p.cash;c.plots[key]=p;p.status="Terreno indisponível";continue;}
       c.completed++;changed=true;report("complete",p);
     }
-    if(!c.auto||elapsed<c.nextPlan||Object.keys(c.plots).length>=2)return changed;
+    if(!c.auto){c.reason="Expansão desativada";return changed;}
+    if(elapsed<c.nextPlan)return changed;
     c.nextPlan=elapsed+60;
     const offices=[...staff.sites].filter(([,site])=>site.tile.type==="builders"&&site.staff.length);
-    if(!offices.length||stats.pop===0)return changed;
+    if(!offices.length||stats.pop===0){c.reason="Escritório conectado e trabalhadores necessários";return changed;}
+    const slots=Math.max(1,Math.min(8,offices.reduce((n,[,o])=>n+Math.ceil(o.staff.length/2),0)));
+    if(Object.keys(c.plots).length>=slots){c.reason="Equipes ocupadas";return changed;}
     const tiles=Object.values(city.tiles),planned=Object.values(c.plots),count=type=>C.countType(city,type)+planned.filter(p=>p.type===type).length;
-    const homes=tiles.filter(p=>C.isHome(p.type)),capacity=homes.reduce((n,p)=>n+C.homePopulation(p),0),candidates=[];
-    if(stats.water.capacity<stats.water.demand+6&&!planned.some(p=>C.catalog[p.type].supply))candidates.push("tower");
-    if(stats.power.capacity<stats.power.demand+4&&!planned.some(p=>C.catalog[p.type].energy))candidates.push("wind");
-    if(!count("store")&&!count("market"))candidates.push("store");
-    if(!count("mill"))candidates.push("mill");
-    if(city.town.life?.metrics.hungry>0||stats.pop>count("market")*18+count("store")*12+count("general")*10)candidates.push("market","store");
-    if(stats.pop>=18&&!count("school"))candidates.push("school");
-    if(stats.pop>=30&&!count("clinic"))candidates.push("clinic");
-    if(stats.pop>=40&&!count("fire"))candidates.push("fire");
-    if(stats.pop>=40&&!count("sheriff"))candidates.push("sheriff");
-    if(capacity-stats.pop<Math.max(3,Math.floor(stats.pop*.08))&&stats.water.capacity>=stats.water.demand+2&&stats.power.capacity>=stats.power.demand+1)candidates.push("cottage");
-    if(stats.pop>=35&&count("farm")<Math.ceil(stats.pop/70))candidates.push("farm");
-    if(count("farm")&&!count("bakery"))candidates.push("bakery");
-    if(stats.pop>=60&&!count("ranchfood"))candidates.push("ranchfood");
-    if(count("ranchfood")&&!count("butcher"))candidates.push("butcher");
-    if(stats.pop>=40&&!count("tailor"))candidates.push("tailor");
-    if(city.town.life?.pending.length&&!count("funeral"))candidates.push("funeral");
-    if(city.town.life?.pending.length&&!count("cemetery"))candidates.push("cemetery");
-    const type=candidates.find(k=>C.unlocked(city,k)&&city.cash-C.catalog[k].cost>=Math.max(250,Math.floor(city.cash*.20)));
-    if(!type)return changed;
-    if(city.wood<Math.max(2,Math.ceil(C.catalog[type].cost/100))){
-      const mill=tiles.find(p=>p.type==="mill"&&staff.sites.get(C.key(p.x,p.z))?.staff.length&&!city.queue.some(q=>q.x===p.x&&q.z===p.z));
-      if(mill&&city.cash>300)C.produce(city,mill.x,mill.z);return changed;
+    const homes=tiles.filter(p=>C.isHome(p.type)),pop=stats.pop,capacity=homes.reduce((n,p)=>n+C.homePopulation(p),0);
+    const projected=key=>[...tiles,...planned].reduce((n,p)=>n+(C.catalog[p.type][key]||0)*(p.level||1),0);
+    const score=[];
+    const add=(type,n)=>{if(n>0&&C.unlocked(city,type)&&city.cash-C.catalog[type].cost>=Math.max(250,Math.floor(city.cash*.20))&&(!C.catalog[type].unique||!count(type)))score.push({type,n});};
+    const utility=(stat,key,types)=>{const gap=stat.demand+Math.max(4,Math.ceil(stat.demand*.15))-projected(key);if(gap>0){const options=types.filter(k=>C.unlocked(city,k));const type=options.find(k=>C.catalog[k][key]>=gap)||options.at(-1);if(type)add(type,90+Math.min(30,gap));}};
+    utility(stats.water,"supply",["well","tower","reservoir"]);utility(stats.power,"energy",["wind","coal","steam"]);utility(stats.sewage,"sewageSupply",["drain","treatment"]);utility(stats.waste,"wasteSupply",["dump","sorting"]);
+    // Food demand is based on projected daily units, not an unconditional hungry flag.
+    const food=projected("foodImport")+Math.min(projected("grain"),18*count("bakery"))+Math.min(projected("meat"),18*count("butcher"));
+    if(food<pop*1.12){if(count("farm")<Math.max(1,Math.ceil(pop/48)))add("farm",84);if(count("bakery")<Math.max(1,count("farm")))add("bakery",83);if(pop>=30&&count("ranchfood")<Math.ceil(pop/75))add("ranchfood",82);if(count("butcher")<count("ranchfood"))add("butcher",81);if(count("market")+count("store")<Math.max(1,Math.ceil(pop/25)))add(count("store")? "market":"store",72);}
+    const local=(key,types,ratio)=>{const need=homes.filter(p=>!stats.local[key][C.key(p.x,p.z)]).length;const expected=planned.filter(p=>C.catalog[p.type].service===key).reduce((n,p)=>n+(C.catalog[p.type].coverage||0),0);if(need>expected&&types.reduce((n,k)=>n+count(k),0)<Math.max(1,Math.ceil(pop/ratio))){const type=types.filter(k=>C.unlocked(city,k)).at(-1);if(type)add(type,78+Math.min(8,need));}};
+    local("health",["clinic","hospital"],65);local("fire",["fire","firecentral"],80);local("security",["sheriff","marshal"],80);local("amenity",["park","gazebo"],55);
+    if(count("school")<Math.max(1,Math.ceil(pop/65)))add("school",76);
+    if(!count("mill"))add("mill",115);
+    for(const [i,k] of ["forge","brickworks","quarry","workshop","textile"].entries())if(pop>=12+i*12&&count(k)<Math.max(1,Math.floor(pop/110)))add(k,66-i);
+    if(count("tailor")<Math.ceil(pop/100))add("tailor",60);
+    if(count("general")<Math.ceil(pop/90))add("general",59);
+    if(count("saloon")<Math.floor(pop/65))add("saloon",57);
+    if(count("hotel")<Math.floor(pop/120))add("hotel",56);
+    if(capacity-pop<Math.max(8,Math.ceil(pop*.16)))add(pop>=45&&C.unlocked(city,"manor")?"manor":"cottage",88);
+    if(!count("council"))add("council",65);if(pop>=35&&!count("hall"))add("hall",68);if(pop>=25&&!count("depot"))add("depot",71);
+    if(city.town.life?.pending.length){if(!count("funeral"))add("funeral",92);if(!count("cemetery"))add("cemetery",92);}
+    if(pop>=80&&count("builders")<Math.min(4,Math.ceil(pop/100)))add("builders",87);
+    score.sort((a,b)=>b.n-a.n||a.type.localeCompare(b.type));
+    const occupied=(x,z)=>!!C.at(city,x,z)||!!c.plots[C.key(x,z)];
+    const connected=new Set(),roads=[];
+    for(const [office,site] of offices){const queue=C.neighbors(site.tile.x,site.tile.z).filter(([x,z])=>C.at(city,x,z)?.type==="road");for(let i=0;i<queue.length;i++){const [x,z]=queue[i],k=C.key(x,z);if(connected.has(k))continue;connected.add(k);roads.push({x,z,office});for(const [a,b] of C.neighbors(x,z))if(C.at(city,a,b)?.type==="road"&&!connected.has(C.key(a,b)))queue.push([a,b]);}}
+    const frontier=new Map();
+    for(const r of roads)for(const [x,z] of C.neighbors(r.x,r.z))if(C.valid(x,z)&&!occupied(x,z))frontier.set(C.key(x,z),{x,z,office:r.office});
+    const safe=(type,p)=>{const radius=C.catalog[type].pollution||0;if(radius&&homes.some(h=>Math.hypot(h.x-p.x,h.z-p.z)<radius+1))return false;if(C.isHome(type)&&tiles.some(h=>C.catalog[h.type].pollution&&Math.hypot(h.x-p.x,h.z-p.z)<C.catalog[h.type].pollution+1))return false;return true;};
+    const zoneTarget=type=>districtFor(C,type);
+    const available=(type,p)=>districtAt(C,p.x,p.z)===zoneTarget(type)&&safe(type,p);
+    // Multi-source BFS routes new streets towards an empty lot in the intended district.
+    const roadToward=type=>{const q=[...frontier.values()].map(p=>({...p,first:p,d:0})),seen=new Set(q.map(p=>C.key(p.x,p.z)));for(let i=0;i<q.length;i++){const p=q[i];if(p.d>0&&available(type,p)&&C.neighbors(p.x,p.z).some(([a,b])=>C.valid(a,b)&&!occupied(a,b)&&districtAt(C,a,b)===zoneTarget(type)))return p.first;for(const [x,z] of C.neighbors(p.x,p.z)){const k=C.key(x,z);if(C.valid(x,z)&&!occupied(x,z)&&!seen.has(k)){seen.add(k);q.push({x,z,office:p.office,first:p.first,d:p.d+1});}}}return null;};
+    c.reason="Sem demanda ou terrenos adequados";
+    for(const {type} of score){const need=type==="road"?0:Math.max(2,Math.ceil(C.catalog[type].cost/100));
+      const lots=[...frontier.values()].filter(p=>available(type,p)).sort((a,b)=>a.z-b.z||a.x-b.x);
+      if(city.wood>=need){for(const p of lots)if(orderConstruction(city,C,type,p.x,p.z,p.office,null,true)){report("order",c.plots[C.key(p.x,p.z)]);c.reason="Obra planejada: "+C.catalog[type].name;return true;}}
+      if(!lots.length){const p=roadToward(type);if(p&&orderConstruction(city,C,"road",p.x,p.z,p.office,null,true)){report("order",c.plots[C.key(p.x,p.z)]);c.reason="Abrindo acesso: "+districtLabels[zoneTarget(type)];return true;}}
+      if(city.wood<need){const mill=tiles.find(p=>p.type==="mill"&&staff.sites.get(C.key(p.x,p.z))?.staff.length&&!city.queue.some(q=>q.x===p.x&&q.z===p.z));if(mill&&city.cash>300){C.produce(city,mill.x,mill.z);c.reason="Produzindo materiais";}else if(!tiles.some(p=>p.type==="mill")&&!planned.some(p=>p.type==="mill")&&city.cash>=500){city.cash-=50;city.wood=Math.min(stats.storage,city.wood+5);c.reason="Compra emergencial de materiais";report("materials",{type:"mill",x:0,z:0,stage:0});}else c.reason="Aguardando serraria e materiais";}
     }
-    const plots=new Map();
-    for(const road of tiles.filter(p=>p.type==="road"))for(const [x,z] of C.neighbors(road.x,road.z))if(C.valid(x,z)&&!C.at(city,x,z)&&!c.plots[C.key(x,z)])plots.set(C.key(x,z),{x,z});
-    const [office,site]=offices[0],ordered=[...plots.values()].sort((a,b)=>Math.hypot(a.x-site.tile.x,a.z-site.tile.z)-Math.hypot(b.x-site.tile.x,b.z-site.tile.z));
-    const emptyNeighbors=p=>C.neighbors(p.x,p.z).filter(([x,z])=>C.valid(x,z)&&!C.at(city,x,z)&&!c.plots[C.key(x,z)]).length;
-    const extension=ordered.find(p=>emptyNeighbors(p)>=2),buildType=ordered.length<=3&&extension?"road":type;
-    const pool=buildType==="road"?[extension]:ordered.filter(p=>!C.catalog[type].pollution||homes.every(h=>Math.hypot(h.x-p.x,h.z-p.z)>=2));
-    for(const p of pool)if(orderConstruction(city,C,buildType,p.x,p.z,office,null,true)){changed=true;report("order",c.plots[C.key(p.x,p.z)]);break;}
     return changed;
   }
-  const api={enableConstruction,orderConstruction,cancelConstruction,constructionTick,constructionStages,initialize,enableLife,syncLife,lifeDay,LIFE_YEAR,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,daytimeOuting,shiftCoverage,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
+  const districtLabels={residential:"Residencial",commerce:"Comercial",civic:"Governo e serviços",industry:"Industrial",energy:"Energia",water:"Água",sanitation:"Esgoto",waste:"Resíduos",food:"Agropecuária"};
+  function districtAt(C,x,z){const anchors={residential:[.28,.45],commerce:[.48,.45],civic:[.47,.19],industry:[.83,.77],energy:[.83,.20],water:[.15,.15],sanitation:[.83,.47],waste:[.56,.86],food:[.17,.83]};return Object.keys(anchors).sort((a,b)=>Math.hypot(x/(C.N-1)-anchors[a][0],z/(C.N-1)-anchors[a][1])-Math.hypot(x/(C.N-1)-anchors[b][0],z/(C.N-1)-anchors[b][1]))[0];}
+  function districtFor(C,type){const d=C.catalog[type];return C.isHome(type)?"residential":d.supply?"water":d.energy?"energy":d.sewageSupply?"sanitation":d.wasteSupply?"waste":["farm","ranchfood"].includes(type)?"food":["mill","forge","brickworks","quarry","workshop","textile"].includes(type)?"industry":["store","general","market","bakery","butcher","tailor","hotel","saloon"].includes(type)?"commerce":"civic";}
+  const api={districtAt,districtFor,districtLabels,enableConstruction,orderConstruction,cancelConstruction,constructionTick,constructionStages,initialize,enableLife,syncLife,lifeDay,LIFE_YEAR,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,daytimeOuting,shiftCoverage,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
   if(typeof module!=="undefined")module.exports=api;
   else root.LivingTown=api;
 })(globalThis);
