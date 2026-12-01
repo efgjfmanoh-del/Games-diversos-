@@ -1,7 +1,7 @@
 name: Cawboy City Alpha Android
 on:
   push:
-    branches: [main, 'cawboy/integrated-graphics-town-0.1.20']
+    branches: [main, 'cawboy/npc-daytime-0.1.21']
     paths: ['cawboy-city/**', '.github/workflows/cawboy-android.yml', 'shared/android/**']
   workflow_dispatch:
 permissions:
@@ -93,6 +93,7 @@ jobs:
         timeout-minutes: 6
         run: timeout 330s node tests/bake-catalogue.cjs
       - run: node tests/browser.cjs
+      - run: node tests/npc-movement.cjs
       - run: node tests/graphics.cjs
       - run: |
           cd dist
@@ -109,6 +110,7 @@ jobs:
             cawboy-city/*.png
             cawboy-city/chromium-metrics.json
             cawboy-city/graphics-metrics.json
+            cawboy-city/npc-movement-metrics.json
           if-no-files-found: error
   apk:
     needs: [signing-preflight, regression]
@@ -145,10 +147,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p output
-          bash shared/android/sign-apk.sh cawboy-city/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Cawboy-City-0.1.20-alpha.apk
-          APK=output/Cawboy-City-0.1.20-alpha.apk
+          bash shared/android/sign-apk.sh cawboy-city/android/app/build/outputs/apk/release/app-release-unsigned.apk output/Cawboy-City-0.1.21-alpha.apk
+          APK=output/Cawboy-City-0.1.21-alpha.apk
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee output/badging.txt
-          grep -F "package: name='br.com.efg.cawboycity' versionCode='21' versionName='0.1.20'" output/badging.txt
+          grep -F "package: name='br.com.efg.cawboycity' versionCode='22' versionName='0.1.21'" output/badging.txt
           while IFS= read -r f; do
             unzip -p "$APK" "assets/$f" | cmp - "cawboy-city/dist/$f"
           done < <(cd cawboy-city/dist && find . -type f -printf '%P\n' | sort)
@@ -157,14 +159,14 @@ jobs:
           python3 - <<'PY'
           import pathlib, hashlib, json
           a=pathlib.Path('output/cawboy.apk').read_bytes()
-          manifest={'package':'br.com.efg.cawboycity','versionCode':21,'versionName':'0.1.20','asset':'cawboy.apk','size':len(a),'sha256':hashlib.sha256(a).hexdigest(),'certificateSha256':'306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'}
+          manifest={'package':'br.com.efg.cawboycity','versionCode':22,'versionName':'0.1.21','asset':'cawboy.apk','size':len(a),'sha256':hashlib.sha256(a).hexdigest(),'certificateSha256':'306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'}
           pathlib.Path('output/update.json').write_text(json.dumps(manifest,indent=2)+'\n')
           PY
           (cd output && sha256sum *.apk update.json > SHA256SUMS)
           printf '%s\n' "$GITHUB_SHA" > output/commit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: Cawboy-City-0.1.20-alpha-signed
+          name: Cawboy-City-0.1.21-alpha-signed
           path: output/
           if-no-files-found: error
           retention-days: 14
@@ -182,7 +184,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: Cawboy-City-0.1.20-alpha-signed
+          name: Cawboy-City-0.1.21-alpha-signed
           path: output
       - name: Verify and publish test channel
         env:
@@ -198,7 +200,7 @@ jobs:
           m=json.loads(pathlib.Path('output/update.json').read_text())
           a=pathlib.Path('output/cawboy.apk').read_bytes()
           assert m['package']=='br.com.efg.cawboycity' and m['asset']=='cawboy.apk'
-          assert m['versionCode']==21 and m['versionName']=='0.1.20'
+          assert m['versionCode']==22 and m['versionName']=='0.1.21'
           assert m['size']==len(a) and m['sha256']==hashlib.sha256(a).hexdigest()
           assert m['certificateSha256']=='306e38ae5212036d3617e473a36f8a66562acb185cc33b7d89955f95fbfced10'
           PY

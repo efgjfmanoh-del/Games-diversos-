@@ -203,24 +203,32 @@
   const onShift=(hour,shift)=>shift.start>shift.end?hour>=shift.start||hour<shift.end:hour>=shift.start&&hour<shift.end;
   function shiftOf(person,site){return shifts[Math.max(0,site.staff.findIndex(p=>p.id===person.id))%3];}
   function shiftCoverage(site){return shifts.map((shift,i)=>({label:shift.label,staff:site.staff.filter((p,j)=>j%3===i).length}));}
+  // Free time is distinct from employment. School and emergency commitments override these outings.
+  function daytimeOuting(person,hour) {
+    const stagger=(person.variant%5)*.16;
+    if(person.age==="criança"&&person.years<6)return false;
+    const morning=hour>=8+stagger&&hour<11.8+stagger;
+    const afternoon=hour>=13+stagger&&hour<16+stagger;
+    return morning||afternoon;
+  }
   function routine(person,site,date) {
     const hour=date.hour+date.minute/60, stagger=(person.variant%5)*.11;
     const leisure=person.age==="criança"?hour>=15&&hour<19:hour>=16+stagger&&hour<21;
-    if(!site)return hour<6||hour>=21?"Dormindo":leisure?"Em lazer":"Em casa";
+    if(!site)return hour<6||hour>=21?"Dormindo":leisure||daytimeOuting(person,hour)?"Em lazer":"Em casa";
     const job=site.job;
     if(job.start===0&&job.end===24){
       const shift=shiftOf(person,site);
       if(onShift(hour,shift))return "Trabalhando";
       if((shift.start-hour+24)%24<=1)return "A caminho";
       if((hour-shift.end+24)%24<.5)return "Retornando";
-      return leisure?"Em lazer":hour<6||hour>=23?"Dormindo":"Em casa";
+      return hour<6||hour>=23?"Dormindo":leisure||daytimeOuting(person,hour)?"Em lazer":"Em casa";
     }
     const start=job.start+stagger;
     if(hour>=start-.8&&hour<start)return "A caminho";
     if(job.start===8&&hour>=12+stagger&&hour<13+stagger)return "Em pausa";
     if(hour>=start&&hour<job.end+stagger)return "Trabalhando";
     if(hour>=job.end+stagger&&hour<job.end+1+stagger)return "Retornando";
-    return hour<6||hour>=23?"Dormindo":leisure?"Em lazer":"Em casa";
+    return hour<6||hour>=23?"Dormindo":leisure||daytimeOuting(person,hour)?"Em lazer":"Em casa";
   }
 
   function activity(city,date,staff,stats,weather) {
@@ -313,7 +321,7 @@
     if(town.events.length>30)town.events=town.events.filter(e=>!resolved.has(e.status)).concat(town.events.filter(e=>resolved.has(e.status)).slice(-25));
   }
 
-  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,shiftCoverage,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
+  const api={initialize,progression,jobs,causes,statuses,residents,route,leisurePath,workforce,routine,daytimeOuting,shiftCoverage,education,demographics,schoolRoutine,theftRisk,activity,eventTick};
   if(typeof module!=="undefined")module.exports=api;
   else root.LivingTown=api;
 })(globalThis);

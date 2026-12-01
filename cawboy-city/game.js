@@ -485,7 +485,7 @@
    const arms=[-.075,.075].map(x=>box("sleeve",.037,.123,.037,x,.2,0,cloth,p,false));
    const badge=box("duty marker",.026,.03,.012,.032,.261,.05,M.light,p,false);
    badge.setEnabled(false);
-   return {p,person,torso,skirt,cloth,arms,legs,hat,badge,x:road.x,z:road.z,path:[],goal:null,phase:0};
+   return {p,person,torso,skirt,cloth,arms,legs,hat,badge,x:road.x,z:road.z,path:[],goal:null,phase:0,distanceTravelled:0,routeChanges:0,blocked:false,nextStrollAt:0,retryAt:0};
  }
 
  function syncAgents() {
@@ -501,7 +501,7 @@
    const ids=new Set(visible.map(person=>person.id));
    for(let index=agents.length-1;index>=0;index--){
      const agent=agents[index];
-     if(ids.has(agent.person.id)&&C.at(city,agent.x,agent.z)?.type==="road")continue;
+     if(ids.has(agent.person.id)&&C.at(city,agent.x,agent.z)?.type==="road"){agent.person=connected.find(p=>p.id===agent.person.id)||agent.person;continue;}
      clearNode(agent.p);
      agents.splice(index,1);
    }
@@ -534,23 +534,34 @@
      for(const arm of agent.arms)arm.material=cloth;
      if(agent.skirt)agent.skirt.material=cloth;
      agent.badge.setEnabled(!!duty&&["security","fire","health"].includes(role));
-     const changed=agent.state!==state;agent.state=state;
+     const changed=agent.state!==state,oldGoal=agent.goal;agent.state=state;
+     const now=performance.now();
+     const validPath=agent.path.length>0&&agent.path.every(p=>C.at(city,p.x,p.z)?.type==="road");
      if(state==="Em lazer"||state==="Patrulhando"){
-       if(!changed&&!routesDirty&&(agent.path.length||world.elapsed<(agent.nextStroll??0)))continue;
+
+       // A resident's completed stroll never invalidates anyone else's path.
+       if(!changed&&oldGoal==="leisure"&&validPath)continue;
+       if(!changed&&!routesDirty&&!agent.path.length&&now<agent.nextStrollAt)continue;
        agent.goal="leisure";agent.strollSequence=(agent.strollSequence??0)+1;
        const origin=C.key(agent.x,agent.z);
        agent.path=F.leisurePath(city,C,origin,person.variant,agent.strollSequence,state==="Patrulhando"?[]:parks);
-       agent.nextStroll=world.elapsed+(agent.path.length?1+(person.variant%3)*.3:5);
-       if(agent.path.length<2){agent.state="Em casa";agent.goal=null;agent.path=F.route(city,C,origin,person.home,{startOnRoad:true});}
-       else record("npc-leisure-route",{id:person.id,from:origin,steps:agent.path.length});
+       agent.routeChanges++;
+       agent.blocked=agent.path.length<2;
+       if(agent.blocked){agent.path=[];agent.nextStrollAt=now+5000;record("npc-route-blocked",{id:person.id,from:origin,to:"leisure"});}
+       else {agent.nextStrollAt=0;record("npc-leisure-route",{id:person.id,from:origin,steps:agent.path.length});}
        continue;
      }
-     if(agent.goal===goal&&!routesDirty&&!changed)continue;
+     const target=city.tiles[goal];
+     const end=agent.path.at(-1);
+     if(oldGoal===goal&&validPath&&target&&Math.abs(end.x-target.x)+Math.abs(end.z-target.z)===1)continue;
+     if(oldGoal===goal&&!agent.path.length&&!changed&&!routesDirty&&(!agent.blocked||now<agent.retryAt))continue;
      agent.goal=goal;
      const origin=C.key(agent.x,agent.z);
-     // Routes originate at the occupied viary cell. The actor walks each edge.
+     // Routes originate at the occupied road cell, and are preserved across unrelated updates.
      agent.path=F.route(city,C,origin,goal,{startOnRoad:true});
-     if(!agent.path.length&&city.tiles[goal])record("npc-route-blocked",{id:person.id,from:origin,to:goal});
+     agent.routeChanges++;
+     agent.blocked=!agent.path.length;
+     if(agent.blocked){agent.retryAt=now+5000;if(target)record("npc-route-blocked",{id:person.id,from:origin,to:goal});}
    }
    routesDirty=false;
  }
@@ -561,23 +572,28 @@
      if(agent.patient){agent.p.setEnabled(false);continue;}
      const next=agent.path[0];
      if(!next){
-       agent.p.setEnabled(!["Dormindo","Em casa","Estudando"].includes(agent.state));
-       if(["Em lazer","Patrulhando"].includes(agent.state)&&world.elapsed>=(agent.nextStroll??0))routesDirty=true;
+
+       const workplace=city.tiles[city.town.hires[agent.person.id]];
+       const outdoor=workplace&&["mill","forge","tower","well","reservoir","wind","coal","steam","drain","dump","sorting","depot"].includes(workplace.type);
+       // Indoor staff are inside their establishment, not standing indefinitely in the street.
+       const indoors=["Dormindo","Em casa","Estudando","Em pausa","Retornando"].includes(agent.state)||(agent.state==="Trabalhando"&&!outdoor);
+       agent.p.setEnabled(!agent.blocked&&!indoors);
        const work=agent.state==="Trabalhando"||agent.incident?.status==="work";
        for(const [i,arm] of agent.arms.entries())arm.rotation.x=work?.64*Math.sin(performance.now()/185+i):0;
        for(const leg of agent.legs)leg.rotation.x=0;
        continue;
      }
-     if(C.at(city,next.x,next.z)?.type!=="road"){agent.path=[];routesDirty=true;continue;}
+     if(C.at(city,next.x,next.z)?.type!=="road"){agent.path=[];agent.blocked=true;agent.retryAt=0;agent.nextStrollAt=0;continue;}
      agent.p.setEnabled(true);
      const lane=(agent.person.variant%5-2)*.035;
      const dx=next.x+lane-agent.p.position.x,dz=next.z-lane-agent.p.position.z;
      const distance=Math.hypot(dx,dz);
-     if(distance<.025){agent.x=next.x;agent.z=next.z;agent.path.shift();continue;}
+     if(distance<.025){agent.x=next.x;agent.z=next.z;agent.path.shift();if(!agent.path.length&&agent.goal==="leisure")agent.nextStrollAt=performance.now()+900+(agent.person.variant%5)*240;continue;}
      const step=Math.min((agent.state==="Em emergência"?1.35:.76)*dt,distance);
      agent.p.rotation.y=Math.atan2(dx,dz);
      agent.p.position.x+=step*dx/distance;
      agent.p.position.z+=step*dz/distance;
+     agent.distanceTravelled+=step;
      agent.phase+=dt*13;
      const movement=Math.sin(agent.phase)*.55;
      agent.legs[0].rotation.x=movement;
@@ -887,7 +903,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  function openService(n){const i=C.categories.findIndex(c=>c.layer===n);openCategory(i<0?categoryById("power"):i,true);}
  $("water").onclick=()=>openService("water");$("services").onclick=()=>openService("power");
  $("settings").onclick=()=>{$("bulletin").classList.add("hidden");$("menu").classList.toggle("hidden");};$("save").onclick=()=>{if(save())notify("Cidade salva");};$("night").onclick=()=>{manualNight=manualNight===null?true:manualNight?false:null;if(world)updateWeather();notify(manualNight===null?"Iluminação pelo calendário":manualNight?"Prévia noturna":"Prévia diurna");};
- $("diagnostics").onclick=()=>{const report=JSON.stringify({version:"0.1.20",city:city.name,counts:Object.keys(city.tiles).length,fps:engine.getFps(),frameMs:frames,events:logs},null,2);if(window.EFGDiagnostics){window.EFGDiagnostics.exportReport(report);return;}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([report],{type:"application/json"}));a.download="cawboy-diagnostics.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
+ $("diagnostics").onclick=()=>{const report=JSON.stringify({version:"0.1.21",city:city.name,counts:Object.keys(city.tiles).length,fps:engine.getFps(),frameMs:frames,events:logs},null,2);if(window.EFGDiagnostics){window.EFGDiagnostics.exportReport(report);return;}const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([report],{type:"application/json"}));a.download="cawboy-diagnostics.json";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);};
  for(const [id,fn] of [["checkUpdate","check"],["getUpdate","download"],["installUpdate","install"]])$(id).onclick=()=>{if(window.EFGUpdate)window.EFGUpdate[fn]();else notify("Disponível no aplicativo Android");};
  // Independent camera controller: one-finger pan, two-finger centroid/pinch/twist, road drag or explicit navigation.
  const fingers=new Map();let multi=false,roadDrag=false,velocity={x:0,z:0},lastGesture=0;
@@ -1188,6 +1204,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    $("occurrences").dataset.count=active||"";
    if(!$("occurrencePanel").classList.contains("hidden"))refreshEvents();
    updateDestinations();
+   if(city.ticks%10===0)record("npc-motion",{hour:date.hour,minute:date.minute,population:residents.length,rendered:agents.length,visible:agents.filter(a=>a.p.isEnabled()).length,moving:agents.filter(a=>a.path.length>0&&!a.blocked).length,blocked:agents.filter(a=>a.blocked).length,states:agents.reduce((n,a)=>(n[a.state]=(n[a.state]||0)+1,n),{})});
    refresh();
    if(city.ticks%5===0)save();
  }
@@ -1605,7 +1622,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  environmentalFrame(now,dt);
  if(labMode&&started)visual.update(cam,conditions,dt,now,quality);
  if(started){syncFireEffects(dt);animateFreight();animateEmergencyWagons();}
- animateAgents(dt);if(!fingers.size&&now-lastGesture<220&&Math.hypot(velocity.x,velocity.z)>.002){cam.target.x+=velocity.x*.16;cam.target.z+=velocity.z*.16;velocity.x*=.82;velocity.z*=.82;clampCamera();}
+ if(started&&!document.hidden)animateAgents(Math.min(.15,Math.max(0,engine.getDeltaTime()/1000)));if(!fingers.size&&now-lastGesture<220&&Math.hypot(velocity.x,velocity.z)>.002){cam.target.x+=velocity.x*.16;cam.target.z+=velocity.z*.16;velocity.x*=.82;velocity.z*=.82;clampCamera();}
  for(const w of wind)if(w.p.isEnabled()){const sway=(.7+.3*Math.sin(now*.0018+w.phase))*w.amount;w.p.rotation.z=-conditions.x*sway*.18;w.p.rotation.x=conditions.z*sway*.18;}
  for(const r of ripples){r.z+=dt*(.45+conditions.z*.024);if(r.z>48)r.z=-19;r.o.position.z=r.z;r.o.position.x=-5.8+Math.sin(r.z*.21)*1.05+r.offset;}
  for(const b of birds){const t=now*.00012+b.phase;b.p.position.set(15+Math.cos(t)*13,4.5+Math.sin(t*2)*.5,15+Math.sin(t)*13);b.p.rotation.y=-t;for(let j=0;j<2;j++)b.wings[j].rotation.z=Math.sin(now*.012+b.phase)*.45*(j?1:-1);}
@@ -1630,7 +1647,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  const metrics=location.hostname==="127.0.0.1"?new B.SceneInstrumentation(scene):null;
  if(metrics)window.__cityTest={loadGraphicsBake:()=>visual.load(),districtSeed:seedDistrict,graphicsState:()=>({active:labMode,models:[...objects.values()].filter(node=>node.metadata?.graphicsAsset).map(node=>node.metadata.graphicsAsset),...visual.metrics()}),selectionKey:()=>inspectionKey,rebuildScene:rebuild,worldState:()=>({elapsed:world.elapsed,weather:conditions,sun:sun.intensity,rain:rainPool.filter(m=>m.isEnabled()).length}),
  inspectWorld:(elapsed)=>{world.elapsed=elapsed;updateWeather();},
- emergencyState:()=>({events:city.town.events.map(e=>({...e})),wagons:emergencyWagons.size}),demographics:()=>F.demographics(residents,workforce,city.town.hires),educationState:()=>({students:schooling.students,enrolled:schooling.enrolled,capacity:schooling.capacity,schools:schooling.schools}),refreshNpcRoutes:()=>{routesDirty=true;updateDestinations();},npcState:()=>agents.map(a=>({id:a.person.id,state:a.state,visible:a.p.isEnabled(),x:a.p.position.x,z:a.p.position.z,path:a.path.length,home:a.person.home})),
+ emergencyState:()=>({events:city.town.events.map(e=>({...e})),wagons:emergencyWagons.size}),demographics:()=>F.demographics(residents,workforce,city.town.hires),educationState:()=>({students:schooling.students,enrolled:schooling.enrolled,capacity:schooling.capacity,schools:schooling.schools}),refreshNpcRoutes:()=>{routesDirty=true;updateDestinations();},npcState:()=>agents.map(a=>({id:a.person.id,state:a.state,visible:a.p.isEnabled(),x:a.p.position.x,z:a.p.position.z,path:a.path.length,home:a.person.home,goal:a.goal,blocked:a.blocked,routeChanges:a.routeChanges,distanceTravelled:a.distanceTravelled,road:{x:a.x,z:a.z},phase:a.phase})),
  renderMetrics:()=>({fps:engine.getFps(),frames:frames.slice(),meshes:scene.meshes.length,activeMeshes:scene.getActiveMeshes().length,indices:scene.getActiveIndices(),drawCalls:metrics.drawCallsCounter.current,heap:performance.memory?.usedJSHeapSize??null,width:engine.getRenderWidth(),height:engine.getRenderHeight(),initialLoadMs:Math.round(firstRenderMs)}),
  catalogTypes:()=>Object.keys(C.catalog),iconGlyphs:()=>WEST_ICONS,prepareBake:(type,tier=1,asset=null)=>{if(started||!C.catalog[type]||![1,2,3].includes(tier))throw Error("Invalid bake request");if(window.__bakeModel){clearNode(window.__bakeModel);window.__bakeModel=null;}mills.length=0;smokes.length=0;windProps.length=0;for(const m of scene.meshes)m.setEnabled(false);scene.fogEnabled=false;scene.clearColor=new B.Color4(.91,.83,.68,1);const p=asset?visual.spawn(asset,"graphics thumbnail",15,15,{preview:true}):model({type,x:15,z:15,level:tier});window.__bakeModel=p;box("catalogue display base",1.12,.065,1.12,0,-.04,0,M.green,p,false);p.computeWorldMatrix(true);for(const m of p.getChildMeshes())m.computeWorldMatrix(true);const bounds=p.getHierarchyBoundingVectors(true),center=bounds.min.add(bounds.max).scale(.5),ext=bounds.max.subtract(bounds.min);cam.lowerRadiusLimit=.2;cam.alpha=Math.PI/4;cam.beta=1.04;cam.target.copyFrom(center);cam.radius=Math.max(ext.x,ext.y,ext.z)*2.5;cam.fov=.73;sun.position.set(13,20,22);sun.direction.set(.2,-1,-.5);window.__bakeFrame=scene.getFrameId();return {meshes:p.getChildMeshes().length};},bakeReady:()=>!!window.__bakeModel&&scene.getFrameId()>window.__bakeFrame+2&&window.__bakeModel.getChildMeshes().every(m=>m.isReady(true)),choose,confirm,selectMode,roadPreview,state:()=>city,stats:()=>C.stats(city),fps:()=>engine.getFps(),cameraRadius:()=>cam.radius,cameraState:()=>({x:cam.target.x,z:cam.target.z,alpha:cam.alpha,radius:cam.radius}),renderSize:()=>({width:engine.getRenderWidth(),height:engine.getRenderHeight()}),terrainSampling:()=>({u:soil.wrapU,v:soil.wrapV,outerU:outerTex.wrapU,outerV:outerTex.wrapV,repeat:B.Texture.WRAP_ADDRESSMODE,outerScale:outerUVScale*soil.uScale,sharedMaterial:outskirts.material===ground.material,sharedTexture:outskirts.material.diffuseTexture===soil,textureReady:soil.isReady(),outerVisible:outskirts.isEnabled()&&outskirts.isVisible&&outskirts.material.isReady(outskirts),outerSize}),waterSegments:()=>network.length,setLayer,artState:()=>({guide:!!$("guidePortrait").naturalWidth,icons:document.querySelectorAll(".wicon[data-icon]").length,rasterIcons:document.querySelectorAll("img.wicon").length,categoryIcons:$("catTabs").querySelectorAll(".wicon").length}),previewState:()=>({exists:!!preview,meshes:preview?preview.getChildMeshes().length:0,grey:greyOriginals.size,area:!!previewArea,selected,mode}),wideView:()=>{cam.target.set(15.5,0,15.5);cam.radius=65;},outerRay:(x,z)=>new B.Ray(new B.Vector3(x,100,z),new B.Vector3(0,-1,0),200).intersectsMesh(outskirts).hit};
 })();
