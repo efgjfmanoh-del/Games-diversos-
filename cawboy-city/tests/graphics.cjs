@@ -118,7 +118,7 @@ const A=require('node:assert/strict');
         for(let slot=3;slot<500;slot++){
           const minute=slot*FrontierWorld.SLOT-350;
           const hour=FrontierWorld.calendar(minute).hour;
-          if(hour>=8&&hour<17&&FrontierWorld.weatherSlot(seed,slot).kind===type)return minute;
+          const weather=FrontierWorld.weatherSlot(seed,slot);if(hour>=8&&hour<17&&weather.kind===type&&(type!==4||weather.rain>0))return minute;
         }
         throw Error('Weather fixture missing');
       };

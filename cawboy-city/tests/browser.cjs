@@ -130,17 +130,19 @@ for(const [name,minutes] of [['morning',0],['afternoon',400],['night',900]]){
   await p.screenshot({path:'environment-'+name+'.png'});
 }
 A.ok(await p.evaluate(()=>window.__cityTest.worldState().sun)<.3);
-for(const [name,kind] of [['rain',4],['dust',8]]){
-  await p.evaluate(kind=>{
+for(const [name,kind] of [['rain',4],['dust',8],['snow',4]]){
+  await p.evaluate(({kind,name})=>{
     const t=window.__cityTest,seed=t.state().world.seed;
     for(let slot=2;slot<500;slot++){
-      if(FrontierWorld.weatherSlot(seed,slot).kind!==kind)continue;
+      const weather=FrontierWorld.weatherSlot(seed,slot);
+      if(weather.kind!==kind||(name==='rain'&&weather.rain<=0)||(name==='snow'&&weather.snow<=0))continue;
       t.inspectWorld(slot*FrontierWorld.SLOT-350);
       return;
     }
     throw Error('Weather fixture missing');
-  },kind);
-  if(kind===4)await p.waitForFunction(()=>window.__cityTest.worldState().rain>0);
+  },{kind,name});
+  if(name==='rain')await p.waitForFunction(()=>window.__cityTest.worldState().rain>0);
+  if(name==='snow')await p.waitForFunction(()=>window.__cityTest.worldState().snow>0&&window.__cityTest.worldState().weather.snow>0);
   await p.screenshot({path:'environment-'+name+'.png'});
 }
 const metrics = {small:await p.evaluate(()=>window.__cityTest.renderMetrics())};
