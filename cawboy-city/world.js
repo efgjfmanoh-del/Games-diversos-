@@ -24,6 +24,17 @@
       elapsed:elapsed+Math.min(OFFLINE_LIMIT,Math.max(0,now-stamp))/rate,stamp:Math.max(stamp,now)};
   }
 
+  function beginAdvance(elapsed,days,now){
+    if(![1,3,7,84].includes(days)||!Number.isFinite(elapsed)||elapsed<0||!Number.isFinite(now))return null;
+    return {version:1,initial:elapsed,target:elapsed+days*DAY,step:days===84?60:days===7?30:15,interval:days===84?130:150,due:now};
+  }
+  function validAdvance(raw,elapsed){
+    return !!raw&&raw.version===1&&[1,3,7,84].some(d=>raw.target-raw.initial===d*DAY&&raw.step===(d===84?60:d===7?30:15)&&raw.interval===(d===84?130:150))&&Number.isFinite(raw.initial)&&raw.initial>=0&&Number.isFinite(raw.due)&&raw.due>=0&&Number.isFinite(elapsed)&&elapsed>=raw.initial&&elapsed<=raw.target;
+  }
+  function advanceBudget(raw,elapsed,now,cap=8){
+    if(!validAdvance(raw,elapsed)||!Number.isFinite(now)||elapsed>=raw.target||now<raw.due)return 0;
+    return Math.min(Math.max(1,Math.floor(cap)),Math.ceil((raw.target-elapsed)/raw.step),1+Math.floor((now-raw.due)/raw.interval));
+  }
   function calendar(elapsed) {
     const minute = Math.floor(elapsed+START);
     const index = Math.floor(minute/DAY);
@@ -106,7 +117,7 @@
     }
   }
 
-  const api = {DAY,MONTH,YEAR,SLOT,restore,calendar,weather,weatherSlot,light,career,entry,sample};
+  const api = {DAY,MONTH,YEAR,SLOT,restore,beginAdvance,validAdvance,advanceBudget,calendar,weather,weatherSlot,light,career,entry,sample};
   if(typeof module!=="undefined")module.exports=api;
   else root.FrontierWorld=api;
 })(globalThis);

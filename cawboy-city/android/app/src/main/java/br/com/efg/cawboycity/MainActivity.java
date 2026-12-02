@@ -12,6 +12,9 @@ public class MainActivity extends Activity {
     private static final String GAME = "https://appassets.androidplatform.net/index.html";
     private WebView web;
     private UpdateCenter updater;
+    private volatile boolean advancing=false, paused=false;
+    private final android.os.Handler pumpHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable pump=new Runnable(){@Override public void run(){if(!advancing||web==null)return;if(paused)web.evaluateJavascript("window.__efgBackgroundPump&&window.__efgBackgroundPump()",null);pumpHandler.postDelayed(this,1000);}};
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         web = new WebView(this);
@@ -41,6 +44,7 @@ public class MainActivity extends Activity {
         updater = new UpdateCenter(this);
         web.addJavascriptInterface(updater, "EFGUpdate");
         web.addJavascriptInterface(new Diagnostics(), "EFGDiagnostics");
+        web.addJavascriptInterface(new AdvanceBridge(), "EFGAdvance");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) { return !GAME.equals(request.getUrl().toString()); }
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
@@ -80,7 +84,24 @@ public class MainActivity extends Activity {
             }catch(Exception e){android.widget.Toast.makeText(MainActivity.this,"Falha ao exportar relatório",android.widget.Toast.LENGTH_LONG).show();}});
         }
     }
-    @Override protected void onPause() { if(web!=null){web.onPause();web.pauseTimers();} super.onPause(); }
-    @Override protected void onResume() { super.onResume(); if(web!=null){web.resumeTimers();web.onResume();} }
-    @Override protected void onDestroy() { if(web!=null){web.removeJavascriptInterface("EFGUpdate");web.destroy();web=null;} if(updater!=null)updater.close(); super.onDestroy(); }
+    private class AdvanceBridge {
+        @JavascriptInterface public void start(String name){
+            advancing=true;AdvanceService.cancelled=false;
+            runOnUiThread(()->{if(isFinishing()||isDestroyed())return;
+                try{android.content.Intent i=new android.content.Intent(MainActivity.this,AdvanceService.class).putExtra("city",name);
+                    if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
+                }catch(Exception e){android.util.Log.w("CawboyAdvance","Foreground service unavailable; checkpoint recovery enabled",e);}
+                pumpHandler.removeCallbacks(pump);pumpHandler.post(pump);
+            });
+        }
+        @JavascriptInterface public boolean cancelled(){return AdvanceService.cancelled;}
+        @JavascriptInterface public void progress(int percent){AdvanceService.report(Math.max(0,Math.min(100,percent)));}
+        @JavascriptInterface public void finish(boolean completed){advancing=false;runOnUiThread(()->{
+            pumpHandler.removeCallbacks(pump);stopService(new android.content.Intent(MainActivity.this,AdvanceService.class));
+            if(paused&&web!=null){web.onPause();web.pauseTimers();}
+        });}
+    }
+    @Override protected void onPause() { paused=true;if(web!=null&&!advancing){web.onPause();web.pauseTimers();} super.onPause(); }
+    @Override protected void onResume() { super.onResume();paused=false;if(web!=null){web.resumeTimers();web.onResume();} }
+    @Override protected void onDestroy() { advancing=false;pumpHandler.removeCallbacks(pump);stopService(new android.content.Intent(this,AdvanceService.class));if(web!=null){web.removeJavascriptInterface("EFGAdvance");web.removeJavascriptInterface("EFGUpdate");web.destroy();web=null;} if(updater!=null)updater.close(); super.onDestroy(); }
 }

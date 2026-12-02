@@ -40,3 +40,4 @@ A.equal(log.events.length,0);
 console.log('Calendar rollover, save migration, weather continuity and career aggregation OK');
 
 let snowy=false;for(let i=0;i<600;i++)if(W.weatherSlot(7,i).snow>0)snowy=true;A.ok(snowy);console.log("Winter snow weather OK");
+{const j=W.beginAdvance(200,84,1000);A.ok(W.validAdvance(j,200));A.equal(W.advanceBudget(j,200,999),0);A.equal(W.advanceBudget(j,200,1000),1);A.equal(W.advanceBudget(j,200,2300),8);A.equal(W.advanceBudget(j,j.target-5,100000),1);A.equal(W.advanceBudget(j,j.target,100000),0);A.equal(W.validAdvance({...j,target:Infinity},200),false);const persisted=JSON.parse(JSON.stringify(j));persisted.due+=persisted.interval;A.equal(W.advanceBudget(persisted,260,1130),1);console.log("Background calendar checkpoint, bounded catch-up and target ceiling OK");}

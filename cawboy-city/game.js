@@ -1338,7 +1338,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    const date=W.calendar(world.elapsed), stats=C.stats(city);
    operation=F.activity(city,date,workforce,stats,conditions);
    const constructionChanged=F.constructionTick(city,C,workforce,operation,stats,world.elapsed,(event,p)=>{record("construction-"+event,{type:p.type,x:p.x,z:p.z,stage:p.stage});if(event==="complete"){reviseProgress("construction",12);W.entry(career,world.elapsed,"Obra concluída — "+C.catalog[p.type].name);} });
-   if(constructionChanged){rebuild();save();}else if(Object.keys(city.town.construction.plots).length)syncAgents();
+   if(constructionChanged){if(fast&&document.hidden){buildWorkforce();advanceDirty=true;}else rebuild();if(!fast)save();}else if(Object.keys(city.town.construction.plots).length&&!(fast&&document.hidden))syncAgents();
    F.eventTick(city,C,residents,workforce,operation.effective,conditions,world.elapsed,onIncident);
    const completed=city.queue.find(job=>job.left<=steps*(operation.effective[C.key(job.x,job.z)]?.rate||0));
    C.tick(city,operation,steps);
@@ -1359,7 +1359,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  }
 
  const W = FrontierWorld;
- let fastForward=false,stopAdvance=false;
+ let fastForward=false,stopAdvance=false,advanceDirty=false,advanceTimer=null,advanceResolve=null,advanceLastSave=0,advanceLastNotice=0;
  let world = null, career = null, worldLast = 0, conditions = W.weather(1880,0);
  let nextWeather = 0, adminTab = 0, manualNight = null;
  const lighting = {wet:0,snow:0};
@@ -1403,23 +1403,50 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  function processLifeDays(fast=false){
    const life=city.town.life,day=W.calendar(world.elapsed).index;if(!life||life.lastDay>=day)return;
    let changed=false;while(life.lastDay<day){const next=life.lastDay+1,weather=W.weather(world.seed,next*W.DAY-480+720);F.lifeDay(city,C,workforce,C.stats(city),weather,next,e=>{const title={birth:"Nascimento",death:"Falecimento",burial:"Sepultamento",adult:"Tornou-se adulto",retirement:"Aposentadoria"}[e.kind];if(e.kind==="adult"||e.kind==="retirement")notify(e.name+" · "+title);record("life-"+e.kind,e);W.entry(career,next*W.DAY-480,title+" — "+e.name);});buildWorkforce();changed=true;}
-   if(changed){rebuild();refresh();save();}
+   if(changed){if(fast&&document.hidden)advanceDirty=true;else{rebuild();refresh();}if(!fast)save();}
+ }
+ function advanceNative(method,...args){try{return window.EFGAdvance?.[method](...args);}catch(e){record("advance-native-error",{method,message:String(e)});}}
+ function finishAdvance(failed=false){
+   if(advanceTimer!==null){clearTimeout(advanceTimer);advanceTimer=null;}
+   fastForward=false;worldLast=performance.now();delete city.advance;
+   if(started){if(!document.hidden){rebuild();updateWeather();refresh();advanceDirty=false;}else advanceDirty=true;
+     const saved=save();const complete=!stopAdvance&&!failed&&saved;advanceNative("finish",complete);if(!document.hidden)notify(!saved?"Falha ao salvar o avanço":complete?"Calendário atualizado":"Avanço interrompido");}
+   $("advancePanel").classList.add("hidden");const done=advanceResolve;advanceResolve=null;done?.();
+ }
+ function pumpAdvance(){
+   if(!started||!fastForward)return;
+   const job=city.advance;if(!W.validAdvance(job,world.elapsed)){stopAdvance=true;finishAdvance(true);return;}
+   if(stopAdvance||advanceNative("cancelled")===true){stopAdvance=true;finishAdvance();return;}
+   try{
+     const now=Date.now(),cap=document.hidden?8:1,budget=W.advanceBudget(job,world.elapsed,now,cap),startedAt=performance.now();
+     for(let i=0;i<budget&&world.elapsed<job.target;i++){
+       const minutes=Math.min(job.step,job.target-world.elapsed),prior=W.calendar(world.elapsed).index;
+       world.elapsed+=minutes;conditions=W.weather(world.seed,world.elapsed);
+       tickTown(Math.max(1,Math.round(minutes*world.rate/1000)),true);
+       job.due+=job.interval;
+       if(W.calendar(world.elapsed).index!==prior||Date.now()-advanceLastSave>=2000){if(!save())throw Error("Não foi possível salvar o avanço");advanceLastSave=Date.now();}
+       if(performance.now()-startedAt>45)break;
+     }
+     if(!document.hidden){if(advanceDirty){rebuild();advanceDirty=false;}if(budget){updateDestinations();refresh();updateWeather();}}
+     const progress=Math.min(100,Math.floor(100*(world.elapsed-job.initial)/(job.target-job.initial)));
+     if(!document.hidden)$("advanceStatus").textContent=progress+"% · "+dateLabel(W.calendar(world.elapsed));
+     if(Date.now()-advanceLastNotice>=1000||progress===100){advanceNative("progress",progress);advanceLastNotice=Date.now();}
+     if(world.elapsed>=job.target){finishAdvance();return;}
+     if(advanceTimer!==null)clearTimeout(advanceTimer);
+     advanceTimer=setTimeout(()=>{advanceTimer=null;pumpAdvance();},document.hidden?250:Math.max(15,Math.min(job.interval,job.due-Date.now())));
+   }catch(e){stopAdvance=true;record("calendar-error",{message:String(e)});finishAdvance(true);}
+ }
+ window.__efgBackgroundPump=()=>{if(fastForward&&document.hidden)pumpAdvance();};
+ function startAdvance(job){
+   selectMode(null);$("weatherPanel").classList.add("hidden");$("cityAdmin").classList.add("hidden");$("advancePanel").classList.remove("hidden");
+   city.advance=job;fastForward=true;stopAdvance=false;advanceLastSave=Date.now();advanceLastNotice=0;
+   if(!save()){stopAdvance=true;finishAdvance(true);return Promise.resolve();}
+   advanceNative("start",city.name);
+   return new Promise(resolve=>{advanceResolve=resolve;pumpAdvance();});
  }
  async function advanceCalendar(days){
-   if(!started||fastForward||![1,3,7,84].includes(days))return;
-   selectMode(null);$("weatherPanel").classList.add("hidden");$("cityAdmin").classList.add("hidden");$("advancePanel").classList.remove("hidden");fastForward=true;stopAdvance=false;
-   const initial=world.elapsed,target=initial+days*W.DAY,step=days===84?60:days===7?30:15;
-   try{while(started&&world.elapsed<target&&!stopAdvance){
-     if(document.hidden){stopAdvance=true;break;}
-     const minutes=Math.min(step,target-world.elapsed),prior=W.calendar(world.elapsed).index;
-     world.elapsed+=minutes;conditions=W.weather(world.seed,world.elapsed);
-     tickTown(Math.max(1,Math.round(minutes*world.rate/1000)),true);
-     updateDestinations();refresh();updateWeather();
-     if(W.calendar(world.elapsed).index!==prior&&!save())throw Error("Não foi possível salvar o avanço");
-     $("advanceStatus").textContent=Math.floor(100*(world.elapsed-initial)/(target-initial))+"% · "+dateLabel(W.calendar(world.elapsed));
-     await new Promise(r=>setTimeout(r,days===84?130:150));
-   }}catch(e){stopAdvance=true;record("calendar-error",{message:String(e)});notify("Avanço interrompido; confira o save.");}
-   finally{fastForward=false;worldLast=performance.now();if(started){rebuild();updateWeather();refresh();save();notify(stopAdvance?"Avanço interrompido":"Calendário atualizado");}$("advancePanel").classList.add("hidden");}
+   if(!started||fastForward)return;
+   const job=W.beginAdvance(world.elapsed,days,Date.now());if(job)return startAdvance(job);
  }
  $("batchUpgrade").onclick=()=>{if(fastForward)return;const category=$("batchCategory").value,level=Number($("batchLevel").value);const result=C.upgradeBatch(city,category,level);for(const key of result.upgraded){reviseProgress("upgrade",10);record("batch-upgrade",{key,category,level});}if(result.upgraded.length){rebuild();refresh();save();}notify(result.upgraded.length+" melhorias · "+result.skipped+" sem requisitos");renderWeather();};
  $("expandTerritory").onclick=()=>{if(fastForward)return;if(F.expandTerritory(city,C)){record("territory-expansion",{size:C.territorySize(city)});rebuild();refresh();save();notify("Território ampliado");renderWeather();}else notify("Requisitos de expansão insuficientes");};
@@ -1427,14 +1454,14 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
  $("autoBuild").onchange=()=>{city.town.construction.auto=$("autoBuild").checked;save();};
  $("stagedBuild").onchange=()=>{city.town.construction.manual=$("stagedBuild").checked;save();};
  for(const b of document.querySelectorAll("[data-advance]"))b.onclick=()=>advanceCalendar(Number(b.dataset.advance));
- $("stopAdvance").onclick=()=>{stopAdvance=true;};
+ $("stopAdvance").onclick=()=>{stopAdvance=true;pumpAdvance();};
  function dateLabel(date) {
    const pad = n => String(n).padStart(2,"0");
    return pad(date.day)+"/"+pad(date.month)+"/"+date.year+" · "+pad(date.hour)+":"+pad(date.minute);
  }
  function initWorld(migrated) {
    const seed = Array.from(city.name).reduce((n,ch)=>Math.imul(n,31)+ch.codePointAt(0)|0,1880);
-   world = W.restore(city.world,Date.now(),seed);
+   const pending=W.validAdvance(city.advance,city.world?.elapsed);world = W.restore(city.world,pending?city.world.stamp:Date.now(),seed);if(pending)world.stamp=Date.now();else delete city.advance;
    city.world = world;
    F.initialize(city,C,migrated,world.elapsed);
    F.enableLife(city,C,W.calendar(world.elapsed).index);
@@ -1796,7 +1823,7 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    try{sessionStorage.setItem("efg.cawboy.activeSlot",String(activeSlot));}catch{}
    try{started=true;initWorld(!!saved);rebuild();refresh();}catch(error){started=false;record("city-start-error",{message:String(error),slot:activeSlot});$("startStatus").textContent="Falha ao abrir a cidade. Save preservado. Reabra o menu.";console.error(error);return;}
    $("intro").classList.add("hidden");save();
-   record("start",{slot:activeSlot,graphics:graphicsReady,assets:visual.metrics()});
+   record("start",{slot:activeSlot,graphics:graphicsReady,assets:visual.metrics()});if(W.validAdvance(city.advance,world.elapsed)){city.advance.due=Math.max(Date.now()-60000,Math.min(Date.now(),city.advance.due));startAdvance(city.advance);}
    if(!graphicsReady)notify("Gráficos avançados indisponíveis; cidade preservada.");
  };
  $("exitCity").onclick=()=>{
@@ -1806,10 +1833,10 @@ clearPreview();clearRoad();document.body.classList.remove("placing");mode=t;refr
    try{sessionStorage.setItem("efg.cawboy.activeSlot",String(activeSlot));}catch{}
    started=false;location.reload();
  };
- setInterval(()=>{if(started&&!fastForward)tickTown();if(window.EFGUpdate){try{const s=JSON.parse(window.EFGUpdate.status());$("updateStatus").textContent=s.message+" "+s.progress+"%";$("updateAvailable").classList.toggle("hidden",!s.available);}catch(e){record("update-error",{message:String(e)});}}},1000);
- document.addEventListener("visibilitychange",()=>{if(document.hidden&&started)save();else if(started)worldLast=performance.now();});window.addEventListener("resize",()=>{fitResolution();engine.resize();});
+ setInterval(()=>{if(started&&!fastForward&&!document.hidden)tickTown();if(window.EFGUpdate){try{const s=JSON.parse(window.EFGUpdate.status());$("updateStatus").textContent=s.message+" "+s.progress+"%";$("updateAvailable").classList.toggle("hidden",!s.available);}catch(e){record("update-error",{message:String(e)});}}},1000);
+ document.addEventListener("visibilitychange",()=>{if(!started)return;if(document.hidden){save();}else{worldLast=performance.now();if(advanceDirty){rebuild();advanceDirty=false;updateWeather();refresh();}if(fastForward)pumpAdvance();}});window.addEventListener("resize",()=>{fitResolution();engine.resize();});
  let firstRenderMs=0,nextWaterAudio=0;
- engine.runRenderLoop(()=>{const now=performance.now(),dt=Math.min(.05,(now-lastFrame)/1000);lastFrame=now;if(frames.length>=180)frames.shift();frames.push(Math.round(engine.getDeltaTime()*10)/10);
+ engine.runRenderLoop(()=>{if(document.hidden){lastFrame=performance.now();return;}const now=performance.now(),dt=Math.min(.05,(now-lastFrame)/1000);lastFrame=now;if(frames.length>=180)frames.shift();frames.push(Math.round(engine.getDeltaTime()*10)/10);
  if(started && !document.hidden && frames.length===180 && now-qualityCheck>5000){
    qualityCheck=now;
    const slow=frames.filter(ms=>ms>22).length;
