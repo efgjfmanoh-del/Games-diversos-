@@ -92,6 +92,7 @@ public class MainActivity extends Activity {
                     if(Build.VERSION.SDK_INT>=26)startForegroundService(i);else startService(i);
                 }catch(Exception e){android.util.Log.w("CawboyAdvance","Foreground service unavailable; checkpoint recovery enabled",e);}
                 pumpHandler.removeCallbacks(pump);pumpHandler.post(pump);
+                if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=android.content.pm.PackageManager.PERMISSION_GRANTED&&!getPreferences(MODE_PRIVATE).getBoolean("advance-notification-asked",false)){getPreferences(MODE_PRIVATE).edit().putBoolean("advance-notification-asked",true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},301);}
             });
         }
         @JavascriptInterface public boolean cancelled(){return AdvanceService.cancelled;}

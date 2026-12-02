@@ -29,7 +29,7 @@
     return {version:1,initial:elapsed,target:elapsed+days*DAY,step:days===84?60:days===7?30:15,interval:days===84?130:150,due:now};
   }
   function validAdvance(raw,elapsed){
-    return !!raw&&raw.version===1&&[1,3,7,84].some(d=>raw.target-raw.initial===d*DAY&&raw.step===(d===84?60:d===7?30:15)&&raw.interval===(d===84?130:150))&&Number.isFinite(raw.initial)&&raw.initial>=0&&Number.isFinite(raw.due)&&raw.due>=0&&Number.isFinite(elapsed)&&elapsed>=raw.initial&&elapsed<=raw.target;
+    return !!raw&&raw.version===1&&[1,3,7,84].some(d=>Number.isFinite(raw.target)&&Math.abs(raw.target-raw.initial-d*DAY)<1e-6&&raw.step===(d===84?60:d===7?30:15)&&raw.interval===(d===84?130:150))&&Number.isFinite(raw.initial)&&raw.initial>=0&&Number.isFinite(raw.due)&&raw.due>=0&&Number.isFinite(elapsed)&&elapsed>=raw.initial&&elapsed<=raw.target;
   }
   function advanceBudget(raw,elapsed,now,cap=8){
     if(!validAdvance(raw,elapsed)||!Number.isFinite(now)||elapsed>=raw.target||now<raw.due)return 0;

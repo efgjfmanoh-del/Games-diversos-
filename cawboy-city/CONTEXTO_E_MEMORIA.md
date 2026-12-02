@@ -139,3 +139,6 @@ Base 95b7431, relato físico Bermingan: setores visíveis, 267 moradores, ruas e
 
 ## 0.1.29 — calendário em segundo plano (candidato)
 Base 1d09588. Causa confirmada: advanceCalendar interrompia em document.hidden, MainActivity pausava todos os timers. Substituído por job persistente por slot, alvo e deadline, processamento em passos limitados sem pular eventos, retomada de checkpoint e ajuste do restore para não saltar calendário. Serviço Android specialUse iniciado pelo usuário ao acelerar, notificação de progresso e cancelamento, pulso nativo enquanto Activity vive; renderização e sincronização gráfica suspensas no fundo, reconstrução ao voltar. Sem garantia de execução após encerramento forçado, remoção da tarefa ou suspensão OEM; serviço não é simulador independente da WebView. Recuperação no próximo acesso ao mesmo save. Mantidos pacote, assinatura, slots e schema. Teste lógico de orçamento, teto, checkpoint e validação; CI integral e teste físico de multitarefa/HyperOS ainda necessários. Nenhuma publicação oficial.
+
+### Revisão preventiva 0.1.29
+Detectada comparação exata de ponto flutuante na duração; tolerância numérica explícita e regressão com tempo fracionário. Solicitação de permissão de notificação uma vez, em ação do usuário no Android 13+. Novo SHA exige pipeline integral; resultado anterior não reaproveitado.
